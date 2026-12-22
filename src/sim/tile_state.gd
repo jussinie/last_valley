@@ -1,0 +1,77 @@
+class_name TileState
+extends RefCounted
+
+enum Terrain {
+	PLAINS,
+	MOUNTAIN,
+}
+
+enum Feature {
+	NONE,
+	CAPITAL,
+	LANDMARK,
+}
+
+enum Building {
+	NONE,
+	MINE,
+}
+
+var coord: Vector2i = Vector2i.ZERO
+var offset_coord: Vector2i = Vector2i.ZERO
+var terrain: Terrain = Terrain.PLAINS
+var feature: Feature = Feature.NONE
+var owner_id: int = 0
+var building: Building = Building.NONE
+var unit_id: int = -1
+
+
+func _init(
+	p_coord: Vector2i = Vector2i.ZERO,
+	p_offset: Vector2i = Vector2i.ZERO,
+	p_terrain: Terrain = Terrain.PLAINS,
+	p_feature: Feature = Feature.NONE,
+	p_owner_id: int = 0
+) -> void:
+	coord = p_coord
+	offset_coord = p_offset
+	terrain = p_terrain
+	feature = p_feature
+	owner_id = p_owner_id
+
+
+func is_passable() -> bool:
+	return terrain != Terrain.MOUNTAIN
+
+
+func has_unit() -> bool:
+	return unit_id != -1
+
+
+func terrain_label() -> String:
+	match terrain:
+		Terrain.PLAINS:
+			return "Plains"
+		Terrain.MOUNTAIN:
+			return "Mountain (Impassable)"
+	return "Unknown"
+
+
+func feature_label() -> String:
+	match feature:
+		Feature.NONE:
+			return "None"
+		Feature.CAPITAL:
+			return "Capital"
+		Feature.LANDMARK:
+			return "Central Landmark"
+	return "Unknown"
+
+
+func building_label() -> String:
+	match building:
+		Building.NONE:
+			return "None"
+		Building.MINE:
+			return "Mine"
+	return "Unknown"

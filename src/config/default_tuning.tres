@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GameTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/config/game_tuning.gd" id="1_tuning"]
+
+[resource]
+script = ExtResource("1_tuning")
+starting_production = 5
+capital_prod_per_turn = 3
+mine_prod_per_turn = 2
+claim_tile_cost_prod = 2
+build_mine_cost_prod = 4
+recruit_soldier_cost_prod = 5
+econ_actions_per_turn = 1
+soldier_max_hp = 10
+soldier_attack_damage = 4
+soldier_move_range_hexes = 1
+landmark_hold_rounds = 5
