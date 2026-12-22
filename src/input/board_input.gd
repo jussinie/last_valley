@@ -5,23 +5,50 @@ extends Node
 ## Uses _unhandled_input so HUD controls consume clicks before the board.
 
 signal hex_clicked(coord: Vector2i)
+signal hex_hovered(coord: Vector2i)
+signal hex_hover_cleared()
 signal deselect_requested()
 
 var layout: HexLayout = null
 var state: MatchState = null
+var input_locked: bool = false
+
+var _has_hover: bool = false
+var _hovered_coord: Vector2i = Vector2i.ZERO
 
 
 func configure(p_layout: HexLayout, p_state: MatchState) -> void:
 	layout = p_layout
 	state = p_state
+	_has_hover = false
 
 
 func set_state(p_state: MatchState) -> void:
 	state = p_state
 
 
+func set_input_locked(locked: bool) -> void:
+	input_locked = locked
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if layout == null or state == null:
+		return
+
+	if event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event as InputEventMouseMotion
+		var axial: Vector2i = layout.pixel_to_axial(mm.position)
+		if state.tiles.has(axial):
+			if not _has_hover or _hovered_coord != axial:
+				_has_hover = true
+				_hovered_coord = axial
+				hex_hovered.emit(axial)
+		elif _has_hover:
+			_has_hover = false
+			hex_hover_cleared.emit()
+		return
+
+	if input_locked:
 		return
 
 	if event is InputEventMouseButton:

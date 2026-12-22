@@ -27,6 +27,10 @@ func create_match(map_def: MapDefinition, tuning: GameTuning) -> MatchState:
 			var owner_id: int = MatchState.NATION_NONE
 
 			match code:
+				"F":
+					terrain = TileState.Terrain.FOREST
+				"H":
+					terrain = TileState.Terrain.HILLS
 				"M":
 					terrain = TileState.Terrain.MOUNTAIN
 				"L":
@@ -57,17 +61,62 @@ func create_match(map_def: MapDefinition, tuning: GameTuning) -> MatchState:
 		"Player",
 		false,
 		player_capital,
-		tuning.starting_production
+		tuning.starting_production,
+		tuning.starting_food,
+		tuning.starting_population
 	)
 	state.nations[MatchState.NATION_RIVAL] = NationState.new(
 		MatchState.NATION_RIVAL,
 		"Rival",
 		true,
 		rival_capital,
-		tuning.starting_production
+		tuning.starting_production,
+		tuning.starting_food,
+		tuning.starting_population
 	)
 
 	return state
+
+
+func get_economy_breakdown(state: MatchState, nation_id: int) -> Dictionary:
+	var mine_count: int = state.count_nation_mines(nation_id)
+	var farm_count: int = state.count_nation_farms(nation_id)
+	var prod_cap: int = state.tuning.capital_prod_per_turn
+	var prod_mines: int = mine_count * state.tuning.mine_prod_per_turn
+	var food_cap: int = state.tuning.capital_food_per_turn
+	var food_farms: int = farm_count * state.tuning.farm_food_per_turn
+	return {
+		"prod_capital": prod_cap,
+		"prod_mines": prod_mines,
+		"prod_total": prod_cap + prod_mines,
+		"food_capital": food_cap,
+		"food_farms": food_farms,
+		"food_total": food_cap + food_farms,
+		"mine_count": mine_count,
+		"farm_count": farm_count,
+	}
+
+
+func get_building_cost(state: MatchState, building_type: TileState.Building) -> int:
+	match building_type:
+		TileState.Building.FARM:
+			return state.tuning.build_farm_cost_prod
+		TileState.Building.MINE:
+			return state.tuning.build_mine_cost_prod
+		TileState.Building.WATCHTOWER:
+			return state.tuning.build_watchtower_cost_prod
+	return 0
+
+
+func get_building_name(building_type: TileState.Building) -> String:
+	match building_type:
+		TileState.Building.FARM:
+			return "Farm"
+		TileState.Building.MINE:
+			return "Mine"
+		TileState.Building.WATCHTOWER:
+			return "Watchtower"
+	return "Building"
 
 
 func validate_claim_tile(state: MatchState, nation_id: int, coord: Vector2i) -> ActionResult:
@@ -111,49 +160,71 @@ func execute_claim_tile(state: MatchState, nation_id: int, coord: Vector2i) -> A
 	}])
 
 
-func validate_build_mine(state: MatchState, nation_id: int, coord: Vector2i) -> ActionResult:
-	var common: ActionResult = _validate_econ_prereqs(
-		state,
-		nation_id,
-		state.tuning.build_mine_cost_prod
-	)
+func validate_build_improvement(
+	state: MatchState,
+	nation_id: int,
+	coord: Vector2i,
+	building_type: TileState.Building
+) -> ActionResult:
+	if building_type == TileState.Building.NONE:
+		return ActionResult.fail("Invalid building type.")
+
+	var cost: int = get_building_cost(state, building_type)
+	var common: ActionResult = _validate_econ_prereqs(state, nation_id, cost)
 	if not common.ok:
 		return common
 
+	var label: String = get_building_name(building_type)
 	var tile: TileState = state.get_tile(coord)
 	if tile == null:
-		return ActionResult.fail("Select a valid tile to build a mine.")
+		return ActionResult.fail("Select a valid tile to build a %s." % label)
 	if tile.owner_id != nation_id:
-		return ActionResult.fail("You can only build a mine on your own territory.")
+		return ActionResult.fail("You can only build a %s on your own territory." % label)
 	if not tile.is_passable():
 		return ActionResult.fail("Cannot build on impassable mountains.")
 	if tile.feature == TileState.Feature.CAPITAL:
-		return ActionResult.fail("Cannot build a mine on your capital.")
+		return ActionResult.fail("Cannot build a %s on your capital." % label)
 	if tile.feature == TileState.Feature.LANDMARK:
-		return ActionResult.fail("Cannot build a mine on the Central Landmark.")
+		return ActionResult.fail("Cannot build a %s on the Central Landmark." % label)
 	if tile.building != TileState.Building.NONE:
-		return ActionResult.fail("Tile already has a building.")
+		return ActionResult.fail("Tile already has a %s." % tile.building_label())
 
 	return ActionResult.succeed()
 
 
-func execute_build_mine(state: MatchState, nation_id: int, coord: Vector2i) -> ActionResult:
-	var check: ActionResult = validate_build_mine(state, nation_id, coord)
+func execute_build_improvement(
+	state: MatchState,
+	nation_id: int,
+	coord: Vector2i,
+	building_type: TileState.Building
+) -> ActionResult:
+	var check: ActionResult = validate_build_improvement(state, nation_id, coord, building_type)
 	if not check.ok:
 		return check
 
+	var cost: int = get_building_cost(state, building_type)
 	var nation: NationState = state.get_nation(nation_id)
 	var tile: TileState = state.get_tile(coord)
-	nation.production -= state.tuning.build_mine_cost_prod
+	nation.production -= cost
 	nation.econ_actions_used += 1
-	tile.building = TileState.Building.MINE
+	tile.building = building_type
 
 	return ActionResult.succeed([{
-		"type": "build_mine",
+		"type": "build_improvement",
+		"building": building_type,
+		"building_name": get_building_name(building_type),
 		"nation_id": nation_id,
 		"coord": coord,
-		"cost": state.tuning.build_mine_cost_prod,
+		"cost": cost,
 	}])
+
+
+func validate_build_mine(state: MatchState, nation_id: int, coord: Vector2i) -> ActionResult:
+	return validate_build_improvement(state, nation_id, coord, TileState.Building.MINE)
+
+
+func execute_build_mine(state: MatchState, nation_id: int, coord: Vector2i) -> ActionResult:
+	return execute_build_improvement(state, nation_id, coord, TileState.Building.MINE)
 
 
 func validate_recruit_soldier(state: MatchState, nation_id: int) -> ActionResult:
@@ -164,6 +235,13 @@ func validate_recruit_soldier(state: MatchState, nation_id: int) -> ActionResult
 	)
 	if not common.ok:
 		return common
+
+	var army_count: int = state.get_army_count(nation_id)
+	var army_cap: int = state.get_army_capacity(nation_id)
+	if army_count >= army_cap:
+		return ActionResult.fail(
+			"Army capacity full (%d/%d). Grow Population with Food." % [army_count, army_cap]
+		)
 
 	var nation: NationState = state.get_nation(nation_id)
 	var capital_tile: TileState = state.get_tile(nation.capital_coord)
@@ -294,6 +372,43 @@ func validate_attack_unit(
 	return ActionResult.succeed()
 
 
+func preview_combat(
+	state: MatchState,
+	attacker_coord: Vector2i,
+	target_coord: Vector2i
+) -> Dictionary:
+	var attacker: UnitState = state.get_unit_at(attacker_coord)
+	var target: UnitState = state.get_unit_at(target_coord)
+	if attacker == null or target == null:
+		return {"valid": false}
+
+	var defender_def: int = state.get_tile_defense_bonus(target_coord)
+	var attacker_def: int = state.get_tile_defense_bonus(attacker_coord)
+	var min_dmg: int = state.tuning.min_combat_damage
+
+	var damage: int = maxi(state.tuning.soldier_attack_damage - defender_def, min_dmg)
+	var defender_hp_after: int = maxi(target.hp - damage, 0)
+	var defender_defeated: bool = target.hp - damage <= 0
+
+	var retaliation: int = 0
+	if not defender_defeated:
+		retaliation = maxi(state.tuning.soldier_retaliation_damage - attacker_def, min_dmg)
+	var attacker_hp_after: int = maxi(attacker.hp - retaliation, 0)
+	var attacker_defeated: bool = (not defender_defeated) and (attacker.hp - retaliation <= 0)
+
+	return {
+		"valid": true,
+		"damage": damage,
+		"defender_def": defender_def,
+		"defender_hp_after": defender_hp_after,
+		"defender_defeated": defender_defeated,
+		"retaliation": retaliation,
+		"attacker_def": attacker_def,
+		"attacker_hp_after": attacker_hp_after,
+		"attacker_defeated": attacker_defeated,
+	}
+
+
 func execute_attack_unit(
 	state: MatchState,
 	nation_id: int,
@@ -306,7 +421,9 @@ func execute_attack_unit(
 
 	var attacker: UnitState = state.get_unit_at(attacker_coord)
 	var target: UnitState = state.get_unit_at(target_coord)
-	var damage: int = state.tuning.soldier_attack_damage
+	var preview: Dictionary = preview_combat(state, attacker_coord, target_coord)
+	var damage: int = preview["damage"] as int
+	var retaliation: int = preview["retaliation"] as int
 
 	attacker.has_acted = true
 	target.hp -= damage
@@ -315,6 +432,15 @@ func execute_attack_unit(
 		var target_tile: TileState = state.get_tile(target_coord)
 		target_tile.unit_id = -1
 		state.units.erase(target.id)
+
+	var attacker_defeated: bool = false
+	if not defeated and retaliation > 0:
+		attacker.hp -= retaliation
+		attacker_defeated = attacker.hp <= 0
+		if attacker_defeated:
+			var attacker_tile: TileState = state.get_tile(attacker_coord)
+			attacker_tile.unit_id = -1
+			state.units.erase(attacker.id)
 
 	return ActionResult.succeed([{
 		"type": "attack_unit",
@@ -326,6 +452,11 @@ func execute_attack_unit(
 		"damage": damage,
 		"defeated": defeated,
 		"remaining_hp": maxi(target.hp, 0),
+		"retaliation": retaliation,
+		"attacker_defeated": attacker_defeated,
+		"attacker_remaining_hp": maxi(attacker.hp, 0),
+		"defender_def": preview["defender_def"] as int,
+		"attacker_def": preview["attacker_def"] as int,
 	}])
 
 
@@ -362,14 +493,16 @@ func end_turn(state: MatchState) -> ActionResult:
 
 	if state.active_nation_id == MatchState.NATION_PLAYER:
 		state.active_nation_id = MatchState.NATION_RIVAL
-		# Both nations start Round 1 with starting_production; income begins on Round 2.
+		# Both nations start Round 1 with starting resources; income begins on Round 2.
 		var grant_income: bool = state.round_number > 1
-		var income: int = _begin_nation_turn(state, MatchState.NATION_RIVAL, grant_income)
+		var rival_turn: Dictionary = _begin_nation_turn(state, MatchState.NATION_RIVAL, grant_income)
 		events.append({
 			"type": "turn_started",
 			"nation_id": MatchState.NATION_RIVAL,
 			"round": state.round_number,
-			"income": income,
+			"income": rival_turn["prod_income"] as int,
+			"food_income": rival_turn["food_income"] as int,
+			"pop_gained": rival_turn["pop_gained"] as int,
 		})
 		return ActionResult.succeed(events)
 
@@ -386,28 +519,43 @@ func end_turn(state: MatchState) -> ActionResult:
 
 	state.round_number += 1
 	state.active_nation_id = MatchState.NATION_PLAYER
-	var player_income: int = _begin_nation_turn(state, MatchState.NATION_PLAYER, true)
+	var player_turn: Dictionary = _begin_nation_turn(state, MatchState.NATION_PLAYER, true)
 	events.append({
 		"type": "turn_started",
 		"nation_id": MatchState.NATION_PLAYER,
 		"round": state.round_number,
-		"income": player_income,
+		"income": player_turn["prod_income"] as int,
+		"food_income": player_turn["food_income"] as int,
+		"pop_gained": player_turn["pop_gained"] as int,
 	})
 	return ActionResult.succeed(events)
 
 
-func _begin_nation_turn(state: MatchState, nation_id: int, grant_income: bool) -> int:
+func _begin_nation_turn(state: MatchState, nation_id: int, grant_income: bool) -> Dictionary:
 	var nation: NationState = state.get_nation(nation_id)
-	var income: int = 0
+	var prod_income: int = 0
+	var food_income: int = 0
+	var pop_gained: int = 0
 	if grant_income:
-		income = state.get_income_per_turn(nation_id)
-		nation.production += income
+		prod_income = state.get_income_per_turn(nation_id)
+		food_income = state.get_food_income_per_turn(nation_id)
+		nation.production += prod_income
+		nation.food += food_income
+		var growth_threshold: int = maxi(state.tuning.food_per_pop_growth, 1)
+		while nation.food >= growth_threshold:
+			nation.food -= growth_threshold
+			nation.population += 1
+			pop_gained += 1
 	nation.econ_actions_used = 0
 
 	for unit: UnitState in state.get_nation_units(nation_id):
 		unit.has_acted = false
 
-	return income
+	return {
+		"prod_income": prod_income,
+		"food_income": food_income,
+		"pop_gained": pop_gained,
+	}
 
 
 func _resolve_round_end_landmark(state: MatchState) -> Dictionary:

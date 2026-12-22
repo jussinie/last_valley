@@ -7,6 +7,8 @@ extends Node2D
 @export var tuning: GameTuning = preload("res://src/config/default_tuning.tres")
 @export var map_definition: MapDefinition = preload("res://src/config/default_map.tres")
 
+const ACTION_LOCK_SECONDS: float = 0.18
+
 var _rules: MatchRules = MatchRules.new()
 var _rival_ai: RivalAI = RivalAI.new()
 var _layout: HexLayout = HexLayout.new(48.0, Vector2(180.0, 140.0))
@@ -20,6 +22,14 @@ var _has_selection: bool = false
 var _selected_coord: Vector2i = Vector2i.ZERO
 var _legal_moves: Array[Vector2i] = []
 var _legal_attacks: Array[Vector2i] = []
+
+var _has_hover: bool = false
+var _hovered_coord: Vector2i = Vector2i.ZERO
+var _has_hover_attack: bool = false
+var _hover_combat_preview: Dictionary = {}
+
+var _input_locked: bool = false
+var _match_generation: int = 0
 var _feedback_message: String = ""
 
 
@@ -33,13 +43,15 @@ func _ready() -> void:
 	_board_input.name = "BoardInput"
 	add_child(_board_input)
 	_board_input.hex_clicked.connect(_on_hex_clicked)
+	_board_input.hex_hovered.connect(_on_hex_hovered)
+	_board_input.hex_hover_cleared.connect(_on_hex_hover_cleared)
 	_board_input.deselect_requested.connect(_on_deselect_requested)
 
 	_hud = MatchHUD.new()
 	_hud.name = "MatchHUD"
 	add_child(_hud)
 	_hud.claim_pressed.connect(_on_claim_pressed)
-	_hud.build_mine_pressed.connect(_on_build_mine_pressed)
+	_hud.build_improvement_pressed.connect(_on_build_improvement_pressed)
 	_hud.recruit_pressed.connect(_on_recruit_pressed)
 	_hud.end_turn_pressed.connect(_on_end_turn_pressed)
 	_hud.restart_pressed.connect(_on_restart_pressed)
@@ -48,32 +60,57 @@ func _ready() -> void:
 
 
 func _start_new_match() -> void:
+	_match_generation += 1
+	_input_locked = false
+	_board_input.set_input_locked(false)
+	_board_view.clear_effects()
+
 	_state = _rules.create_match(map_definition, tuning)
 	_board_input.configure(_layout, _state)
 	_has_selection = false
 	_selected_coord = Vector2i.ZERO
 	_legal_moves.clear()
 	_legal_attacks.clear()
-	_feedback_message = "Match started. Claim, build a mine, or recruit a soldier!"
+	_has_hover = false
+	_has_hover_attack = false
+	_hover_combat_preview = {}
+	_feedback_message = "Match started. Claim, build (Farm/Mine/Watchtower), or recruit a soldier!"
+	_sync_views()
+
+
+func _on_hex_hovered(coord: Vector2i) -> void:
+	_has_hover = true
+	_hovered_coord = coord
+	_recompute_combat_preview()
+	_sync_views()
+
+
+func _on_hex_hover_cleared() -> void:
+	_has_hover = false
+	_has_hover_attack = false
+	_hover_combat_preview = {}
 	_sync_views()
 
 
 func _on_hex_clicked(coord: Vector2i) -> void:
-	if _state == null:
+	if _state == null or _input_locked:
 		return
 
 	# If a friendly ready soldier is selected and the player clicks a legal target, execute move/attack.
 	if not _state.match_over and _has_selection and _state.active_nation_id == MatchState.NATION_PLAYER:
 		if _legal_moves.has(coord):
+			var from_coord: Vector2i = _selected_coord
 			var move_res: ActionResult = _rules.execute_move_unit(
 				_state,
 				MatchState.NATION_PLAYER,
-				_selected_coord,
+				from_coord,
 				coord
 			)
 			if move_res.ok:
 				_selected_coord = coord
 				_feedback_message = "Soldier moved to %s." % HexCoord.format_offset(coord)
+				_board_view.add_action_trail(from_coord, coord, Color(0.32, 0.95, 0.72, 0.9))
+				_lock_input_briefly()
 			else:
 				_feedback_message = move_res.reason
 			_recompute_unit_highlights()
@@ -81,28 +118,43 @@ func _on_hex_clicked(coord: Vector2i) -> void:
 			return
 
 		if _legal_attacks.has(coord):
+			var from_coord: Vector2i = _selected_coord
 			var atk_res: ActionResult = _rules.execute_attack_unit(
 				_state,
 				MatchState.NATION_PLAYER,
-				_selected_coord,
+				from_coord,
 				coord
 			)
 			if atk_res.ok and not atk_res.events.is_empty():
 				var ev: Dictionary = atk_res.events[0]
 				var dmg: int = ev["damage"] as int
 				var defeated: bool = ev["defeated"] as bool
+				var retal: int = ev["retaliation"] as int
+				var atk_defeated: bool = ev["attacker_defeated"] as bool
+
+				_board_view.add_action_trail(from_coord, coord, Color(1.0, 0.45, 0.20, 0.95))
+				_board_view.add_floating_text(coord, "-%d" % dmg, Color(1.0, 0.42, 0.32))
+				if retal > 0:
+					_board_view.add_floating_text(from_coord, "-%d" % retal, Color(1.0, 0.75, 0.35))
+
 				if defeated:
 					_feedback_message = "Attacked Rival at %s for %d damage — defeated!" % [
 						HexCoord.format_offset(coord),
 						dmg,
 					]
+				elif atk_defeated:
+					_feedback_message = "Dealt %d dmg, but Rival retaliated for %d and defeated your soldier!" % [
+						dmg,
+						retal,
+					]
 				else:
 					var rem: int = ev["remaining_hp"] as int
-					_feedback_message = "Attacked Rival at %s for %d damage (%d HP left)." % [
-						HexCoord.format_offset(coord),
+					_feedback_message = "Dealt %d dmg (%d HP left); took %d retaliation." % [
 						dmg,
 						rem,
+						retal,
 					]
+				_lock_input_briefly()
 			else:
 				_feedback_message = atk_res.reason
 			_recompute_unit_highlights()
@@ -118,14 +170,20 @@ func _on_hex_clicked(coord: Vector2i) -> void:
 
 
 func _on_deselect_requested() -> void:
+	if _input_locked:
+		return
 	_has_selection = false
 	_legal_moves.clear()
 	_legal_attacks.clear()
+	_has_hover_attack = false
+	_hover_combat_preview = {}
 	_feedback_message = ""
 	_sync_views()
 
 
 func _on_claim_pressed() -> void:
+	if _input_locked:
+		return
 	if not _has_selection:
 		_feedback_message = "Select an adjacent unowned tile first."
 		_sync_views()
@@ -137,35 +195,59 @@ func _on_claim_pressed() -> void:
 			HexCoord.format_offset(_selected_coord),
 			tuning.claim_tile_cost_prod,
 		]
+		_board_view.add_floating_text(_selected_coord, "CLAIMED", Color(0.45, 0.80, 1.0))
 	else:
 		_feedback_message = res.reason
 	_sync_views()
 
 
-func _on_build_mine_pressed() -> void:
+func _on_build_improvement_pressed(building_type: TileState.Building) -> void:
+	if _input_locked:
+		return
 	if not _has_selection:
 		_feedback_message = "Select one of your owned tiles first."
 		_sync_views()
 		return
 
-	var res: ActionResult = _rules.execute_build_mine(_state, MatchState.NATION_PLAYER, _selected_coord)
+	var res: ActionResult = _rules.execute_build_improvement(
+		_state,
+		MatchState.NATION_PLAYER,
+		_selected_coord,
+		building_type
+	)
 	if res.ok:
-		_feedback_message = "Built Mine at %s (+%d Prod/turn)." % [
+		var label: String = _rules.get_building_name(building_type)
+		var effect: String = ""
+		match building_type:
+			TileState.Building.FARM:
+				effect = "+%d Food/turn" % tuning.farm_food_per_turn
+			TileState.Building.MINE:
+				effect = "+%d Prod/turn" % tuning.mine_prod_per_turn
+			TileState.Building.WATCHTOWER:
+				effect = "+%d Def" % tuning.watchtower_defense_bonus
+			_:
+				pass
+		_feedback_message = "Built %s at %s (%s)." % [
+			label,
 			HexCoord.format_offset(_selected_coord),
-			tuning.mine_prod_per_turn,
+			effect,
 		]
+		_board_view.add_floating_text(_selected_coord, label.to_upper(), Color(0.88, 0.94, 0.65))
 	else:
 		_feedback_message = res.reason
 	_sync_views()
 
 
 func _on_recruit_pressed() -> void:
+	if _input_locked:
+		return
 	var res: ActionResult = _rules.execute_recruit_soldier(_state, MatchState.NATION_PLAYER)
 	if res.ok:
 		var player: NationState = _state.get_nation(MatchState.NATION_PLAYER)
 		_has_selection = true
 		_selected_coord = player.capital_coord
 		_feedback_message = "Recruited Soldier at Capital %s." % HexCoord.format_offset(player.capital_coord)
+		_board_view.add_floating_text(player.capital_coord, "+SOLDIER", Color(0.45, 0.80, 1.0))
 	else:
 		_feedback_message = res.reason
 	_recompute_unit_highlights()
@@ -173,7 +255,7 @@ func _on_recruit_pressed() -> void:
 
 
 func _on_end_turn_pressed() -> void:
-	if _state.match_over or _state.active_nation_id != MatchState.NATION_PLAYER:
+	if _input_locked or _state.match_over or _state.active_nation_id != MatchState.NATION_PLAYER:
 		return
 
 	var to_rival: ActionResult = _rules.end_turn(_state)
@@ -190,8 +272,21 @@ func _on_end_turn_pressed() -> void:
 	elif _state.match_over:
 		_feedback_message = "%s wins the match!" % _state.get_nation_name(_state.winner_id)
 	else:
-		var income: int = _state.get_income_per_turn(MatchState.NATION_PLAYER)
-		_feedback_message = "Round %d started (+%d Production)." % [_state.round_number, income]
+		var prod_inc: int = _state.get_income_per_turn(MatchState.NATION_PLAYER)
+		var food_inc: int = _state.get_food_income_per_turn(MatchState.NATION_PLAYER)
+		var pop_note: String = ""
+		for ev: Dictionary in to_next_round.events:
+			if ev.get("type", "") == "turn_started" and (ev.get("pop_gained", 0) as int) > 0:
+				var gained: int = ev["pop_gained"] as int
+				pop_note = " | Population +%d!" % gained
+				var player: NationState = _state.get_nation(MatchState.NATION_PLAYER)
+				_board_view.add_floating_text(player.capital_coord, "POP +%d" % gained, Color(0.55, 0.96, 0.62))
+		_feedback_message = "Round %d (+%d Prod, +%d Food%s)." % [
+			_state.round_number,
+			prod_inc,
+			food_inc,
+			pop_note,
+		]
 
 	_recompute_unit_highlights()
 	_sync_views()
@@ -201,18 +296,61 @@ func _on_restart_pressed() -> void:
 	_start_new_match()
 
 
+func _lock_input_briefly() -> void:
+	_input_locked = true
+	_board_input.set_input_locked(true)
+	var gen: int = _match_generation
+	get_tree().create_timer(ACTION_LOCK_SECONDS).timeout.connect(func() -> void:
+		if gen != _match_generation:
+			return
+		_input_locked = false
+		_board_input.set_input_locked(false)
+		_sync_views()
+	)
+
+
 func _recompute_unit_highlights() -> void:
 	_legal_moves.clear()
 	_legal_attacks.clear()
 	if not _has_selection or _state == null or _state.match_over:
+		_recompute_combat_preview()
 		return
 	var unit: UnitState = _state.get_unit_at(_selected_coord)
 	if unit == null or unit.owner_id != MatchState.NATION_PLAYER:
+		_recompute_combat_preview()
 		return
 	_legal_moves = _rules.get_legal_moves(_state, _selected_coord)
 	_legal_attacks = _rules.get_legal_attacks(_state, _selected_coord)
+	_recompute_combat_preview()
+
+
+func _recompute_combat_preview() -> void:
+	_has_hover_attack = false
+	_hover_combat_preview = {}
+	if _state == null or _state.match_over or not _has_selection or not _has_hover:
+		return
+	if _legal_attacks.has(_hovered_coord):
+		_hover_combat_preview = _rules.preview_combat(_state, _selected_coord, _hovered_coord)
+		_has_hover_attack = _hover_combat_preview.get("valid", false) as bool
 
 
 func _sync_views() -> void:
-	_board_view.refresh(_state, _has_selection, _selected_coord, _legal_moves, _legal_attacks)
-	_hud.refresh(_state, _rules, _has_selection, _selected_coord, _feedback_message)
+	_board_view.refresh(
+		_state,
+		_has_selection,
+		_selected_coord,
+		_legal_moves,
+		_legal_attacks,
+		_has_hover_attack,
+		_hovered_coord,
+		_hover_combat_preview
+	)
+	_hud.refresh(
+		_state,
+		_rules,
+		_has_selection,
+		_selected_coord,
+		_feedback_message,
+		_hover_combat_preview,
+		_input_locked
+	)

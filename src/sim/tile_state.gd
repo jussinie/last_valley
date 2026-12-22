@@ -3,6 +3,8 @@ extends RefCounted
 
 enum Terrain {
 	PLAINS,
+	FOREST,
+	HILLS,
 	MOUNTAIN,
 }
 
@@ -14,7 +16,9 @@ enum Feature {
 
 enum Building {
 	NONE,
+	FARM,
 	MINE,
+	WATCHTOWER,
 }
 
 var coord: Vector2i = Vector2i.ZERO
@@ -52,6 +56,10 @@ func terrain_label() -> String:
 	match terrain:
 		Terrain.PLAINS:
 			return "Plains"
+		Terrain.FOREST:
+			return "Forest"
+		Terrain.HILLS:
+			return "Hills"
 		Terrain.MOUNTAIN:
 			return "Mountain (Impassable)"
 	return "Unknown"
@@ -72,6 +80,10 @@ func building_label() -> String:
 	match building:
 		Building.NONE:
 			return "None"
+		Building.FARM:
+			return "Farm"
 		Building.MINE:
 			return "Mine"
+		Building.WATCHTOWER:
+			return "Watchtower"
 	return "Unknown"
