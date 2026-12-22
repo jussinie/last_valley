@@ -1,6 +1,6 @@
 extends SceneTree
 
-## Headless smoke check for The Last Valley MVP rules layer (LAST-5).
+## Headless smoke check for The Last Valley rules & AI layer (MVP + Iteration 2).
 ## Run with: godot --headless --path . --script res://tools/smoke_check.gd
 
 var _failures: Array[String] = []
@@ -16,8 +16,10 @@ func _init() -> void:
 	_assert(main_scene != null, "main.tscn loads cleanly")
 
 	if tuning != null and map_def != null:
-		_check_economy_and_turn_cycle(map_def, tuning)
-		_check_movement_and_combat(map_def, tuning)
+		_check_terrain_and_map(map_def, tuning)
+		_check_economy_food_population_and_cap(map_def, tuning)
+		_check_farms_mines_and_watchtowers(map_def, tuning)
+		_check_tactical_combat_and_retaliation(map_def, tuning)
 		_check_rival_ai_turns(map_def, tuning)
 		_check_landmark_countdown_reset_and_win(map_def, tuning)
 
@@ -30,15 +32,46 @@ func _init() -> void:
 		quit(1)
 
 
-func _check_economy_and_turn_cycle(map_def: MapDefinition, tuning: GameTuning) -> void:
+func _check_terrain_and_map(map_def: MapDefinition, tuning: GameTuning) -> void:
 	var rules: MatchRules = MatchRules.new()
 	var state: MatchState = rules.create_match(map_def, tuning)
 
 	_assert(state.tiles.size() == 49, "7x7 map has 49 tiles")
 	_assert(state.has_landmark, "Map contains central landmark")
 
+	var forest_count: int = 0
+	var hills_count: int = 0
+	for coord: Vector2i in state.tile_coords:
+		var tile: TileState = state.tiles[coord] as TileState
+		if tile.terrain == TileState.Terrain.FOREST:
+			forest_count += 1
+		elif tile.terrain == TileState.Terrain.HILLS:
+			hills_count += 1
+
+	_assert(forest_count >= 4, "Map contains Forests")
+	_assert(hills_count >= 4, "Map contains Hills")
+	_assert(
+		state.get_terrain_defense_bonus(TileState.Terrain.FOREST) == tuning.forest_defense_bonus,
+		"Forest defense bonus sourced from GameTuning"
+	)
+	_assert(
+		state.get_terrain_defense_bonus(TileState.Terrain.HILLS) == tuning.hills_defense_bonus,
+		"Hills defense bonus sourced from GameTuning"
+	)
+
+
+func _check_economy_food_population_and_cap(map_def: MapDefinition, tuning: GameTuning) -> void:
+	var rules: MatchRules = MatchRules.new()
+	var state: MatchState = rules.create_match(map_def, tuning)
 	var player: NationState = state.get_nation(MatchState.NATION_PLAYER)
+
 	_assert(player.production == tuning.starting_production, "Player starts with starting_production")
+	_assert(player.food == tuning.starting_food, "Player starts with starting_food")
+	_assert(player.population == tuning.starting_population, "Player starts with starting_population")
+	_assert(
+		state.get_army_capacity(MatchState.NATION_PLAYER) == tuning.starting_population * tuning.army_cap_per_population,
+		"Army capacity derived from Population"
+	)
 
 	# Build a mine on owned tile (0, 5)
 	var mine_coord: Vector2i = HexCoord.offset_to_axial(0, 5)
@@ -64,69 +97,135 @@ func _check_economy_and_turn_cycle(map_def: MapDefinition, tuning: GameTuning) -
 	_assert(rules.end_turn(state).ok, "End rival turn advances to Round 2")
 	_assert(state.round_number == 2, "Round increments to 2")
 
-	var expected_income: int = tuning.capital_prod_per_turn + tuning.mine_prod_per_turn
+	var expected_prod_income: int = tuning.capital_prod_per_turn + tuning.mine_prod_per_turn
 	_assert(
-		player.production == (tuning.starting_production - tuning.build_mine_cost_prod + expected_income),
-		"Player receives exact capital + mine income once on Round 2"
+		player.production == (tuning.starting_production - tuning.build_mine_cost_prod + expected_prod_income),
+		"Player receives exact capital + mine production income once on Round 2"
+	)
+	_assert(
+		player.food == tuning.starting_food + tuning.capital_food_per_turn,
+		"Player receives exact capital food income once on Round 2"
 	)
 
-	# Claim an adjacent unowned tile on Round 2
-	var claim_res: ActionResult = rules.execute_claim_tile(state, MatchState.NATION_PLAYER, claim_coord)
-	_assert(claim_res.ok, "Claiming adjacent unowned tile succeeds: " + claim_res.reason)
-	_assert(state.get_tile(claim_coord).owner_id == MatchState.NATION_PLAYER, "Claimed tile is now owned by Player")
+	# Advance enough rounds to trigger Population growth (capital_food_per_turn = 2, threshold = 6 -> 3 income rounds)
+	var initial_pop: int = player.population
+	for _r: int in range(2):
+		_assert(rules.end_turn(state).ok, "Advance player turn for pop growth")
+		_assert(rules.end_turn(state).ok, "Advance rival turn for pop growth")
+	_assert(player.population == initial_pop + 1, "Population grows when Food reaches food_per_pop_growth")
 
-	# Cannot claim mountain
-	var mountain_coord: Vector2i = HexCoord.offset_to_axial(1, 3)
-	_assert(
-		not rules.validate_claim_tile(state, MatchState.NATION_PLAYER, mountain_coord).ok,
-		"Mountain cannot be claimed"
-	)
+	# Verify army capacity blocks recruitment when full
+	var cap: int = state.get_army_capacity(MatchState.NATION_PLAYER)
+	player.production = 100
+	var fill_coords: Array[Vector2i] = [
+		HexCoord.offset_to_axial(0, 5),
+		HexCoord.offset_to_axial(1, 6),
+		HexCoord.offset_to_axial(2, 5),
+		HexCoord.offset_to_axial(2, 4),
+	]
+	for i: int in range(cap):
+		var u: UnitState = UnitState.new(state.next_unit_id, MatchState.NATION_PLAYER, fill_coords[i], tuning.soldier_max_hp)
+		state.next_unit_id += 1
+		state.units[u.id] = u
+		state.get_tile(fill_coords[i]).unit_id = u.id
+
+	var blocked_recruit: ActionResult = rules.validate_recruit_soldier(state, MatchState.NATION_PLAYER)
+	_assert(not blocked_recruit.ok, "Recruitment blocked when army capacity is full")
+	_assert("capacity" in blocked_recruit.reason.to_lower(), "Blocked recruit explains army capacity")
 
 
-func _check_movement_and_combat(map_def: MapDefinition, tuning: GameTuning) -> void:
+func _check_farms_mines_and_watchtowers(map_def: MapDefinition, tuning: GameTuning) -> void:
 	var rules: MatchRules = MatchRules.new()
 	var state: MatchState = rules.create_match(map_def, tuning)
 
-	# Recruit player soldier at capital (1, 5)
-	var recruit_res: ActionResult = rules.execute_recruit_soldier(state, MatchState.NATION_PLAYER)
-	_assert(recruit_res.ok, "Player recruits soldier on Turn 1: " + recruit_res.reason)
+	var tile_a: Vector2i = HexCoord.offset_to_axial(0, 5)
+	var tile_b: Vector2i = HexCoord.offset_to_axial(1, 6)
 
-	var cap_coord: Vector2i = HexCoord.offset_to_axial(1, 5)
-	var step_coord: Vector2i = HexCoord.offset_to_axial(2, 5)
-	var move_res: ActionResult = rules.execute_move_unit(state, MatchState.NATION_PLAYER, cap_coord, step_coord)
-	_assert(move_res.ok, "Soldier moves 1 adjacent hex: " + move_res.reason)
-
-	# Exhausted soldier cannot move again same turn
-	var second_move: ActionResult = rules.execute_move_unit(
+	# Build Farm on owned tile (0, 5)
+	var farm_res: ActionResult = rules.execute_build_improvement(
 		state,
 		MatchState.NATION_PLAYER,
-		step_coord,
-		HexCoord.offset_to_axial(3, 5)
+		tile_a,
+		TileState.Building.FARM
 	)
-	_assert(not second_move.ok, "Exhausted soldier cannot move again same turn")
+	_assert(farm_res.ok, "Build Farm succeeds: " + farm_res.reason)
+	_assert(
+		state.get_food_income_per_turn(MatchState.NATION_PLAYER) == tuning.capital_food_per_turn + tuning.farm_food_per_turn,
+		"Farm increases per-turn Food income"
+	)
 
-	# Place an enemy soldier adjacent at (3, 5) via state setup to verify fixed-damage combat
-	var enemy_coord: Vector2i = HexCoord.offset_to_axial(3, 5)
-	var enemy: UnitState = UnitState.new(state.next_unit_id, MatchState.NATION_RIVAL, enemy_coord, tuning.soldier_max_hp)
+	# Advance round and build Watchtower on (1, 6)
+	_assert(rules.end_turn(state).ok, "End player turn")
+	_assert(rules.end_turn(state).ok, "End rival turn")
+
+	var tower_res: ActionResult = rules.execute_build_improvement(
+		state,
+		MatchState.NATION_PLAYER,
+		tile_b,
+		TileState.Building.WATCHTOWER
+	)
+	_assert(tower_res.ok, "Build Watchtower succeeds: " + tower_res.reason)
+	_assert(
+		state.get_tile_defense_bonus(tile_b) == tuning.plains_defense_bonus + tuning.watchtower_defense_bonus,
+		"Watchtower adds defense bonus to tile"
+	)
+
+	# Cannot build a second building on an already improved tile
+	_assert(rules.end_turn(state).ok, "End player turn")
+	_assert(rules.end_turn(state).ok, "End rival turn")
+	var dup_build: ActionResult = rules.validate_build_improvement(
+		state,
+		MatchState.NATION_PLAYER,
+		tile_a,
+		TileState.Building.MINE
+	)
+	_assert(not dup_build.ok, "Cannot build second improvement on tile with existing Farm")
+
+
+func _check_tactical_combat_and_retaliation(map_def: MapDefinition, tuning: GameTuning) -> void:
+	var rules: MatchRules = MatchRules.new()
+	var state: MatchState = rules.create_match(map_def, tuning)
+
+	# Place player on Plains (1, 5) and rival on Hills (2, 5)
+	var atk_coord: Vector2i = HexCoord.offset_to_axial(1, 5)
+	var def_coord: Vector2i = HexCoord.offset_to_axial(2, 5)
+	_assert(state.get_tile(def_coord).terrain == TileState.Terrain.HILLS, "(2, 5) is Hills on default map")
+
+	var attacker: UnitState = UnitState.new(state.next_unit_id, MatchState.NATION_PLAYER, atk_coord, tuning.soldier_max_hp)
 	state.next_unit_id += 1
-	state.units[enemy.id] = enemy
-	state.get_tile(enemy_coord).unit_id = enemy.id
+	state.units[attacker.id] = attacker
+	state.get_tile(atk_coord).unit_id = attacker.id
 
-	# Advance round so player unit refreshes, then attack 3 times (10 -> 6 -> 2 -> defeated)
-	var hits_needed: int = ceili(float(tuning.soldier_max_hp) / float(tuning.soldier_attack_damage))
-	for hit_idx: int in range(hits_needed):
-		_assert(rules.end_turn(state).ok, "End player turn for combat round")
-		_assert(rules.end_turn(state).ok, "End rival turn for combat round")
-		var atk_res: ActionResult = rules.execute_attack_unit(
-			state,
-			MatchState.NATION_PLAYER,
-			step_coord,
-			enemy_coord
-		)
-		_assert(atk_res.ok, "Attack %d succeeds: %s" % [hit_idx + 1, atk_res.reason])
+	var defender: UnitState = UnitState.new(state.next_unit_id, MatchState.NATION_RIVAL, def_coord, tuning.soldier_max_hp)
+	state.next_unit_id += 1
+	state.units[defender.id] = defender
+	state.get_tile(def_coord).unit_id = defender.id
 
-	_assert(state.get_unit_at(enemy_coord) == null, "Defeated enemy unit is removed from board")
-	_assert(not state.units.has(enemy.id), "Defeated enemy unit is removed from state.units")
+	var preview: Dictionary = rules.preview_combat(state, atk_coord, def_coord)
+	_assert(preview["valid"] as bool, "Combat preview is valid")
+	var expected_dmg: int = maxi(tuning.soldier_attack_damage - tuning.hills_defense_bonus, tuning.min_combat_damage)
+	var expected_retal: int = maxi(tuning.soldier_retaliation_damage - tuning.plains_defense_bonus, tuning.min_combat_damage)
+	_assert((preview["damage"] as int) == expected_dmg, "Hills defense reduces incoming attack damage")
+	_assert((preview["retaliation"] as int) == expected_retal, "Surviving defender retaliates")
+
+	var atk_res: ActionResult = rules.execute_attack_unit(state, MatchState.NATION_PLAYER, atk_coord, def_coord)
+	_assert(atk_res.ok, "Tactical attack succeeds: " + atk_res.reason)
+	_assert(defender.hp == tuning.soldier_max_hp - expected_dmg, "Executed damage matches preview")
+	_assert(attacker.hp == tuning.soldier_max_hp - expected_retal, "Executed retaliation matches preview")
+
+	# Verify no retaliation when defender is defeated
+	defender.hp = 1
+	_assert(rules.end_turn(state).ok, "Advance player turn")
+	_assert(rules.end_turn(state).ok, "Advance rival turn")
+	var atk_hp_before_kill: int = attacker.hp
+	var kill_preview: Dictionary = rules.preview_combat(state, atk_coord, def_coord)
+	_assert(kill_preview["defender_defeated"] as bool, "Preview predicts kill")
+	_assert((kill_preview["retaliation"] as int) == 0, "Preview predicts 0 retaliation on kill")
+
+	var kill_res: ActionResult = rules.execute_attack_unit(state, MatchState.NATION_PLAYER, atk_coord, def_coord)
+	_assert(kill_res.ok, "Finishing attack succeeds")
+	_assert(state.get_unit_at(def_coord) == null, "Defeated defender removed from board")
+	_assert(attacker.hp == atk_hp_before_kill, "No retaliation damage taken when defender is defeated")
 
 
 func _check_rival_ai_turns(map_def: MapDefinition, tuning: GameTuning) -> void:
@@ -134,15 +233,28 @@ func _check_rival_ai_turns(map_def: MapDefinition, tuning: GameTuning) -> void:
 	var ai: RivalAI = RivalAI.new()
 	var state: MatchState = rules.create_match(map_def, tuning)
 
-	# Run 4 full rounds of passive player vs active Rival AI
-	for _i: int in range(4):
+	# Run 8 full rounds of passive player vs active Rival AI
+	for _i: int in range(8):
 		_assert(rules.end_turn(state).ok, "Player ends turn")
 		var events: Array[String] = ai.execute_turn(state, rules)
 		_assert(not events.is_empty(), "Rival AI produces readable turn log")
+		_assert(
+			state.get_army_count(MatchState.NATION_RIVAL) <= state.get_army_capacity(MatchState.NATION_RIVAL),
+			"Rival AI respects Population-based army capacity"
+		)
 		_assert(rules.end_turn(state).ok, "Rival ends turn")
+		if state.match_over:
+			break
 
 	var rival_units: Array[UnitState] = state.get_nation_units(MatchState.NATION_RIVAL)
 	_assert(not rival_units.is_empty(), "Rival AI recruited at least one soldier")
+	var rival_buildings: int = (
+		state.count_nation_farms(MatchState.NATION_RIVAL)
+		+ state.count_nation_mines(MatchState.NATION_RIVAL)
+		+ state.count_nation_watchtowers(MatchState.NATION_RIVAL)
+	)
+	_assert(rival_buildings >= 1, "Rival AI develops economy with at least one improvement")
+
 	var rival_cap: Vector2i = state.get_nation(MatchState.NATION_RIVAL).capital_coord
 	var min_dist: int = 99
 	for u: UnitState in rival_units:

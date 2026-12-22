@@ -5,11 +5,14 @@ extends Node2D
 ## Reads simulation state only — never mutates game rules.
 
 const COLOR_BG: Color = Color(0.106, 0.133, 0.173)
-const COLOR_PLAINS: Color = Color(0.35, 0.43, 0.32)
-const COLOR_PLAINS_PLAYER: Color = Color(0.24, 0.37, 0.52)
-const COLOR_PLAINS_RIVAL: Color = Color(0.50, 0.25, 0.24)
+const COLOR_PLAINS: Color = Color(0.35, 0.44, 0.32)
+const COLOR_FOREST: Color = Color(0.20, 0.34, 0.22)
+const COLOR_HILLS: Color = Color(0.47, 0.42, 0.28)
 const COLOR_MOUNTAIN: Color = Color(0.24, 0.27, 0.31)
 const COLOR_LANDMARK: Color = Color(0.68, 0.52, 0.18)
+
+const COLOR_OWNER_TINT_PLAYER: Color = Color(0.22, 0.45, 0.72)
+const COLOR_OWNER_TINT_RIVAL: Color = Color(0.68, 0.24, 0.24)
 
 const COLOR_BORDER_NEUTRAL: Color = Color(0.15, 0.18, 0.22)
 const COLOR_BORDER_PLAYER: Color = Color(0.32, 0.67, 1.0)
@@ -35,6 +38,14 @@ var selected_coord: Vector2i = Vector2i.ZERO
 var legal_moves: Array[Vector2i] = []
 var legal_attacks: Array[Vector2i] = []
 
+var has_hover_attack: bool = false
+var hover_attack_coord: Vector2i = Vector2i.ZERO
+var hover_combat_preview: Dictionary = {}
+
+# Presentation-only transient visual effects (never affect simulation).
+var _floating_texts: Array[Dictionary] = []
+var _action_trails: Array[Dictionary] = []
+
 
 func configure(p_layout: HexLayout) -> void:
 	layout = p_layout
@@ -46,13 +57,71 @@ func refresh(
 	p_has_selection: bool,
 	p_selected_coord: Vector2i,
 	p_legal_moves: Array[Vector2i],
-	p_legal_attacks: Array[Vector2i]
+	p_legal_attacks: Array[Vector2i],
+	p_has_hover_attack: bool = false,
+	p_hover_attack_coord: Vector2i = Vector2i.ZERO,
+	p_hover_combat_preview: Dictionary = {}
 ) -> void:
 	state = p_state
 	has_selection = p_has_selection
 	selected_coord = p_selected_coord
 	legal_moves = p_legal_moves
 	legal_attacks = p_legal_attacks
+	has_hover_attack = p_has_hover_attack
+	hover_attack_coord = p_hover_attack_coord
+	hover_combat_preview = p_hover_combat_preview
+	queue_redraw()
+
+
+func add_floating_text(coord: Vector2i, text: String, color: Color, y_offset: float = -18.0) -> void:
+	if layout == null:
+		return
+	var base_pos: Vector2 = layout.axial_to_pixel(coord) + Vector2(0.0, y_offset)
+	_floating_texts.append({
+		"pos": base_pos,
+		"text": text,
+		"color": color,
+		"elapsed": 0.0,
+		"duration": 0.75,
+	})
+	queue_redraw()
+
+
+func add_action_trail(from_coord: Vector2i, to_coord: Vector2i, color: Color) -> void:
+	if layout == null:
+		return
+	_action_trails.append({
+		"from": layout.axial_to_pixel(from_coord),
+		"to": layout.axial_to_pixel(to_coord),
+		"color": color,
+		"elapsed": 0.0,
+		"duration": 0.30,
+	})
+	queue_redraw()
+
+
+func clear_effects() -> void:
+	_floating_texts.clear()
+	_action_trails.clear()
+	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if _floating_texts.is_empty() and _action_trails.is_empty():
+		return
+
+	for i: int in range(_floating_texts.size() - 1, -1, -1):
+		var item: Dictionary = _floating_texts[i]
+		item["elapsed"] = (item["elapsed"] as float) + delta
+		if (item["elapsed"] as float) >= (item["duration"] as float):
+			_floating_texts.remove_at(i)
+
+	for i: int in range(_action_trails.size() - 1, -1, -1):
+		var trail: Dictionary = _action_trails[i]
+		trail["elapsed"] = (trail["elapsed"] as float) + delta
+		if (trail["elapsed"] as float) >= (trail["duration"] as float):
+			_action_trails.remove_at(i)
+
 	queue_redraw()
 
 
@@ -91,18 +160,46 @@ func _draw() -> void:
 		draw_colored_polygon(fill_poly, COLOR_ATTACK_FILL)
 		draw_polyline(_closed_poly(fill_poly), COLOR_ATTACK_RING, 3.0, true)
 
-	# Pass 4: Units on top of tiles and highlights.
+	# Pass 4: Brief move/attack action trails.
+	for trail: Dictionary in _action_trails:
+		var t_elapsed: float = trail["elapsed"] as float
+		var t_dur: float = trail["duration"] as float
+		var alpha: float = clampf(1.0 - (t_elapsed / t_dur), 0.0, 1.0)
+		var col: Color = trail["color"] as Color
+		col.a *= alpha
+		var p_from: Vector2 = trail["from"] as Vector2
+		var p_to: Vector2 = trail["to"] as Vector2
+		draw_line(p_from, p_to, col, 4.0, true)
+		draw_circle(p_to, 6.0, col)
+
+	# Pass 5: Units on top of tiles and highlights.
 	for coord: Vector2i in state.tile_coords:
 		var unit: UnitState = state.get_unit_at(coord)
 		if unit != null:
 			var center: Vector2 = layout.axial_to_pixel(coord)
 			_draw_unit(unit, center, font)
 
-	# Pass 5: Selected hex outline on top of everything.
+	# Pass 6: Selected hex outline on top of units.
 	if has_selection and state.tiles.has(selected_coord):
 		var sel_center: Vector2 = layout.axial_to_pixel(selected_coord)
 		var sel_poly: PackedVector2Array = _closed_poly(layout.hex_polygon(sel_center, 0.97))
 		draw_polyline(sel_poly, COLOR_SELECT, 4.0, true)
+
+	# Pass 7: Hovered combat preview callout on target hex.
+	if has_hover_attack and hover_combat_preview.get("valid", false) as bool:
+		_draw_combat_preview_badge(hover_attack_coord, hover_combat_preview, font)
+
+	# Pass 8: Floating damage/action text popups.
+	for item: Dictionary in _floating_texts:
+		var elapsed: float = item["elapsed"] as float
+		var dur: float = item["duration"] as float
+		var ratio: float = clampf(elapsed / dur, 0.0, 1.0)
+		var pos: Vector2 = (item["pos"] as Vector2) + Vector2(0.0, -26.0 * ratio)
+		var col: Color = item["color"] as Color
+		col.a = clampf(1.0 - ratio * ratio, 0.0, 1.0)
+		var text: String = item["text"] as String
+		_draw_centered_text(font, pos + Vector2(1.0, 1.0), text, 13, Color(0.0, 0.0, 0.0, col.a))
+		_draw_centered_text(font, pos, text, 13, col)
 
 
 func _draw_tile(tile: TileState, center: Vector2, font: Font) -> void:
@@ -119,17 +216,48 @@ func _draw_tile(tile: TileState, center: Vector2, font: Font) -> void:
 		var inner: PackedVector2Array = _closed_poly(layout.hex_polygon(center, 0.86))
 		draw_polyline(inner, COLOR_BORDER_RIVAL, 3.0, true)
 
-	# Terrain / Feature emblems
+	# Terrain emblems
 	if tile.terrain == TileState.Terrain.MOUNTAIN:
 		_draw_mountain_icon(center)
-	elif tile.feature == TileState.Feature.LANDMARK:
+	elif tile.terrain == TileState.Terrain.FOREST:
+		_draw_forest_icon(center)
+	elif tile.terrain == TileState.Terrain.HILLS:
+		_draw_hills_icon(center)
+
+	# Feature emblems
+	if tile.feature == TileState.Feature.LANDMARK:
 		_draw_landmark_icon(center, font)
 	elif tile.feature == TileState.Feature.CAPITAL:
 		_draw_capital_icon(center, tile.owner_id, font)
 
-	# Building emblem (Mine)
-	if tile.building == TileState.Building.MINE:
-		_draw_mine_icon(center, font)
+	# Building emblems
+	match tile.building:
+		TileState.Building.FARM:
+			_draw_building_badge(
+				center,
+				font,
+				"F +%d" % state.tuning.farm_food_per_turn,
+				Color(0.38, 0.82, 0.42),
+				Color(0.75, 0.98, 0.72)
+			)
+		TileState.Building.MINE:
+			_draw_building_badge(
+				center,
+				font,
+				"M +%d" % state.tuning.mine_prod_per_turn,
+				Color(0.92, 0.72, 0.30),
+				Color(1.0, 0.86, 0.45)
+			)
+		TileState.Building.WATCHTOWER:
+			_draw_building_badge(
+				center,
+				font,
+				"W +%dD" % state.tuning.watchtower_defense_bonus,
+				Color(0.58, 0.78, 0.96),
+				Color(0.84, 0.93, 1.0)
+			)
+		_:
+			pass
 
 
 func _tile_fill_color(tile: TileState) -> Color:
@@ -137,11 +265,21 @@ func _tile_fill_color(tile: TileState) -> Color:
 		return COLOR_MOUNTAIN
 	if tile.feature == TileState.Feature.LANDMARK:
 		return COLOR_LANDMARK
+
+	var base: Color = COLOR_PLAINS
+	match tile.terrain:
+		TileState.Terrain.FOREST:
+			base = COLOR_FOREST
+		TileState.Terrain.HILLS:
+			base = COLOR_HILLS
+		_:
+			base = COLOR_PLAINS
+
 	if tile.owner_id == MatchState.NATION_PLAYER:
-		return COLOR_PLAINS_PLAYER
+		return base.lerp(COLOR_OWNER_TINT_PLAYER, 0.38)
 	if tile.owner_id == MatchState.NATION_RIVAL:
-		return COLOR_PLAINS_RIVAL
-	return COLOR_PLAINS
+		return base.lerp(COLOR_OWNER_TINT_RIVAL, 0.38)
+	return base
 
 
 func _draw_mountain_icon(center: Vector2) -> void:
@@ -157,6 +295,25 @@ func _draw_mountain_icon(center: Vector2) -> void:
 		center + Vector2(-6.5, -6.0),
 	])
 	draw_colored_polygon(snow_cap, Color(0.84, 0.88, 0.92))
+
+
+func _draw_forest_icon(center: Vector2) -> void:
+	var tree_color: Color = Color(0.14, 0.48, 0.24, 0.85)
+	var offsets: Array[Vector2] = [Vector2(-11.0, 2.0), Vector2(11.0, 2.0), Vector2(0.0, -9.0)]
+	for off: Vector2 in offsets:
+		var base: Vector2 = center + off
+		var tri: PackedVector2Array = PackedVector2Array([
+			base + Vector2(0.0, -9.0),
+			base + Vector2(7.0, 5.0),
+			base + Vector2(-7.0, 5.0),
+		])
+		draw_colored_polygon(tri, tree_color)
+
+
+func _draw_hills_icon(center: Vector2) -> void:
+	var ridge_color: Color = Color(0.68, 0.60, 0.40, 0.82)
+	draw_arc(center + Vector2(-8.0, 6.0), 11.0, PI, TAU, 12, ridge_color, 2.5, true)
+	draw_arc(center + Vector2(9.0, 8.0), 9.0, PI, TAU, 12, ridge_color, 2.5, true)
 
 
 func _draw_landmark_icon(center: Vector2, font: Font) -> void:
@@ -207,12 +364,17 @@ func _draw_capital_icon(center: Vector2, owner_id: int, font: Font) -> void:
 	_draw_centered_text(font, center + Vector2(0.0, 24.0), "CAPITAL", 9, Color(0.95, 0.97, 1.0))
 
 
-func _draw_mine_icon(center: Vector2, font: Font) -> void:
-	var badge_rect: Rect2 = Rect2(center + Vector2(-21.0, 10.0), Vector2(42.0, 16.0))
-	draw_rect(badge_rect, Color(0.16, 0.14, 0.10, 0.88), true)
-	draw_rect(badge_rect, Color(0.92, 0.72, 0.30), false, 1.5)
-	var label: String = "M +%d" % state.tuning.mine_prod_per_turn
-	_draw_centered_text(font, center + Vector2(0.0, 22.0), label, 10, Color(1.0, 0.86, 0.45))
+func _draw_building_badge(
+	center: Vector2,
+	font: Font,
+	label: String,
+	border_color: Color,
+	text_color: Color
+) -> void:
+	var badge_rect: Rect2 = Rect2(center + Vector2(-24.0, 10.0), Vector2(48.0, 16.0))
+	draw_rect(badge_rect, Color(0.12, 0.14, 0.17, 0.90), true)
+	draw_rect(badge_rect, border_color, false, 1.5)
+	_draw_centered_text(font, center + Vector2(0.0, 22.0), label, 10, text_color)
 
 
 func _draw_unit(unit: UnitState, center: Vector2, font: Font) -> void:
@@ -242,9 +404,24 @@ func _draw_unit(unit: UnitState, center: Vector2, font: Font) -> void:
 	draw_rect(Rect2(bar_pos, Vector2(bar_w, bar_h)), Color(0.10, 0.12, 0.15), true)
 	draw_rect(Rect2(bar_pos, Vector2(bar_w * hp_ratio, bar_h)), Color(0.32, 0.90, 0.42), true)
 
-	# Exhausted indicator dot/label
+	# Exhausted indicator label
 	if unit.has_acted:
 		_draw_centered_text(font, center + Vector2(0.0, -24.0), "DONE", 8, Color(0.75, 0.78, 0.82))
+
+
+func _draw_combat_preview_badge(target_coord: Vector2i, preview: Dictionary, font: Font) -> void:
+	var center: Vector2 = layout.axial_to_pixel(target_coord)
+	var dmg: int = preview["damage"] as int
+	var retal: int = preview["retaliation"] as int
+	var kills: bool = preview["defender_defeated"] as bool
+
+	var text: String = "KILL (-%d)" % dmg if kills else "-%d / retal -%d" % [dmg, retal]
+	var badge_w: float = 88.0
+	var badge_h: float = 20.0
+	var rect: Rect2 = Rect2(center + Vector2(-badge_w * 0.5, -44.0), Vector2(badge_w, badge_h))
+	draw_rect(rect, Color(0.10, 0.08, 0.08, 0.94), true)
+	draw_rect(rect, Color(1.0, 0.50, 0.25), false, 1.5)
+	_draw_centered_text(font, center + Vector2(0.0, -30.0), text, 10, Color(1.0, 0.88, 0.72))
 
 
 func _draw_centered_text(font: Font, pos: Vector2, text: String, size: int, color: Color) -> void:

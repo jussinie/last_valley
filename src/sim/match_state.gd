@@ -73,19 +73,73 @@ func get_nation_units(nation_id: int) -> Array[UnitState]:
 	return result
 
 
-func count_nation_mines(nation_id: int) -> int:
+func count_nation_buildings(nation_id: int, building_type: TileState.Building) -> int:
 	var count: int = 0
 	for coord: Vector2i in tile_coords:
 		var tile: TileState = tiles[coord] as TileState
-		if tile.owner_id == nation_id and tile.building == TileState.Building.MINE:
+		if tile.owner_id == nation_id and tile.building == building_type:
 			count += 1
 	return count
+
+
+func count_nation_mines(nation_id: int) -> int:
+	return count_nation_buildings(nation_id, TileState.Building.MINE)
+
+
+func count_nation_farms(nation_id: int) -> int:
+	return count_nation_buildings(nation_id, TileState.Building.FARM)
+
+
+func count_nation_watchtowers(nation_id: int) -> int:
+	return count_nation_buildings(nation_id, TileState.Building.WATCHTOWER)
 
 
 func get_income_per_turn(nation_id: int) -> int:
 	if tuning == null:
 		return 0
 	return tuning.capital_prod_per_turn + count_nation_mines(nation_id) * tuning.mine_prod_per_turn
+
+
+func get_food_income_per_turn(nation_id: int) -> int:
+	if tuning == null:
+		return 0
+	return tuning.capital_food_per_turn + count_nation_farms(nation_id) * tuning.farm_food_per_turn
+
+
+func get_army_count(nation_id: int) -> int:
+	return get_nation_units(nation_id).size()
+
+
+func get_army_capacity(nation_id: int) -> int:
+	if tuning == null:
+		return 0
+	var nation: NationState = get_nation(nation_id)
+	if nation == null:
+		return 0
+	return nation.population * tuning.army_cap_per_population
+
+
+func get_terrain_defense_bonus(terrain: TileState.Terrain) -> int:
+	if tuning == null:
+		return 0
+	match terrain:
+		TileState.Terrain.PLAINS:
+			return tuning.plains_defense_bonus
+		TileState.Terrain.FOREST:
+			return tuning.forest_defense_bonus
+		TileState.Terrain.HILLS:
+			return tuning.hills_defense_bonus
+	return 0
+
+
+func get_tile_defense_bonus(coord: Vector2i) -> int:
+	var tile: TileState = get_tile(coord)
+	if tile == null or tuning == null:
+		return 0
+	var bonus: int = get_terrain_defense_bonus(tile.terrain)
+	if tile.building == TileState.Building.WATCHTOWER:
+		bonus += tuning.watchtower_defense_bonus
+	return bonus
 
 
 func get_landmark_occupant_id() -> int:
