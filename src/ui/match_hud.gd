@@ -185,6 +185,119 @@ class IconActionButton extends Button:
 				draw_polyline(PackedVector2Array([c + Vector2(1.2, -3.2), c + Vector2(4.6, 0.0), c + Vector2(1.2, 3.2)]), white, 1.5, true)
 
 
+class ActionCardButton extends Button:
+	var icon_kind: String = ""
+
+	func _init(p_kind: String = "", p_spacer: Texture2D = null) -> void:
+		icon_kind = p_kind
+		alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		custom_minimum_size = Vector2(96.0, 82.0)
+		add_theme_font_size_override("font_size", 11)
+		if p_spacer != null:
+			icon = p_spacer
+
+	func _draw() -> void:
+		var c: Vector2 = Vector2(size.x * 0.5, 25.0)
+		var alpha: float = 0.40 if disabled else 0.98
+		match icon_kind:
+			"farm":
+				var red: Color = Color(0.90, 0.24, 0.24, alpha)
+				var shine: Color = Color(1.0, 0.70, 0.66, alpha * 0.85)
+				var stem: Color = Color(0.56, 0.36, 0.20, alpha)
+				var leaf_col: Color = Color(0.38, 0.88, 0.42, alpha)
+				draw_circle(c + Vector2(-4.5, 2.5), 8.8, red)
+				draw_circle(c + Vector2(4.5, 2.5), 8.8, red)
+				draw_circle(c + Vector2(0.0, 6.0), 7.2, red)
+				draw_circle(c + Vector2(-6.2, -1.0), 2.5, shine)
+				draw_line(c + Vector2(0.0, -5.2), c + Vector2(1.5, -13.5), stem, 2.6, true)
+				var leaf: PackedVector2Array = PackedVector2Array([
+					c + Vector2(1.5, -10.8),
+					c + Vector2(10.0, -13.8),
+					c + Vector2(11.6, -8.2),
+					c + Vector2(4.2, -6.8),
+				])
+				draw_colored_polygon(leaf, leaf_col)
+			"mine":
+				var main_c: PackedVector2Array = PackedVector2Array([
+					c + Vector2(-2.0, -14.5),
+					c + Vector2(6.5, -3.0),
+					c + Vector2(3.0, 11.5),
+					c + Vector2(-7.0, 11.5),
+					c + Vector2(-10.5, -3.0),
+				])
+				var side_c: PackedVector2Array = PackedVector2Array([
+					c + Vector2(7.5, -8.5),
+					c + Vector2(14.5, 2.0),
+					c + Vector2(9.5, 11.5),
+					c + Vector2(3.5, 6.8),
+				])
+				draw_colored_polygon(main_c, Color(0.96, 0.74, 0.25, alpha))
+				draw_colored_polygon(side_c, Color(0.84, 0.56, 0.16, alpha))
+				draw_line(c + Vector2(-2.0, -11.2), c + Vector2(-4.2, 6.0), Color(1.0, 0.94, 0.66, alpha * 0.9), 2.2, true)
+			"watchtower":
+				var stone: Color = Color(0.74, 0.84, 0.94, alpha)
+				var door: Color = Color(0.24, 0.32, 0.42, alpha)
+				draw_rect(Rect2(c + Vector2(-9.5, -6.5), Vector2(19.0, 18.0)), stone, true)
+				draw_rect(Rect2(c + Vector2(-12.5, -13.5), Vector2(6.0, 7.0)), stone, true)
+				draw_rect(Rect2(c + Vector2(-3.0, -13.5), Vector2(6.0, 7.0)), stone, true)
+				draw_rect(Rect2(c + Vector2(6.5, -13.5), Vector2(6.0, 7.0)), stone, true)
+				draw_rect(Rect2(c + Vector2(-3.0, 1.5), Vector2(6.0, 10.0)), door, true)
+			"soldier":
+				var fill: Color = Color(0.24, 0.58, 0.96, alpha)
+				var trim: Color = Color(0.92, 0.95, 1.0, alpha)
+				var shield: PackedVector2Array = PackedVector2Array([
+					c + Vector2(-12.5, -12.5),
+					c + Vector2(12.5, -12.5),
+					c + Vector2(12.5, 1.0),
+					c + Vector2(0.0, 14.5),
+					c + Vector2(-12.5, 1.0),
+				])
+				draw_colored_polygon(shield, fill)
+				draw_polyline(PackedVector2Array([shield[0], shield[1], shield[2], shield[3], shield[4], shield[0]]), trim, 2.0, true)
+				draw_line(c + Vector2(0.0, -8.5), c + Vector2(0.0, 8.0), trim, 2.8, true)
+				draw_line(c + Vector2(-5.5, 2.0), c + Vector2(5.5, 2.0), trim, 2.4, true)
+				draw_circle(c + Vector2(0.0, 8.5), 1.8, trim)
+			"archer":
+				var fill: Color = Color(0.24, 0.58, 0.96, alpha)
+				var gold: Color = Color(1.0, 0.86, 0.34, alpha)
+				var white: Color = Color(0.96, 0.98, 1.0, alpha)
+				var dia: PackedVector2Array = PackedVector2Array([
+					c + Vector2(0.0, -15.5),
+					c + Vector2(14.5, 0.0),
+					c + Vector2(0.0, 15.5),
+					c + Vector2(-14.5, 0.0),
+				])
+				draw_colored_polygon(dia, fill)
+				draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), gold, 2.0, true)
+				draw_arc(c + Vector2(-2.0, 0.0), 8.0, -PI * 0.42, PI * 0.42, 12, gold, 2.4, true)
+				draw_line(c + Vector2(0.0, -7.2), c + Vector2(0.0, 7.2), Color(0.90, 0.94, 1.0, alpha * 0.8), 1.2, true)
+				draw_line(c + Vector2(-6.5, 0.0), c + Vector2(8.5, 0.0), white, 2.0, true)
+				var head: PackedVector2Array = PackedVector2Array([
+					c + Vector2(10.0, 0.0),
+					c + Vector2(5.5, -2.8),
+					c + Vector2(5.5, 2.8),
+				])
+				draw_colored_polygon(head, white)
+			"raider":
+				var fill: Color = Color(0.24, 0.58, 0.96, alpha)
+				var cyan: Color = Color(0.42, 0.96, 0.86, alpha)
+				var white: Color = Color(0.96, 0.98, 1.0, alpha)
+				var arrow_poly: PackedVector2Array = PackedVector2Array([
+					c + Vector2(-13.5, -10.5),
+					c + Vector2(3.0, -12.5),
+					c + Vector2(15.5, 0.0),
+					c + Vector2(3.0, 12.5),
+					c + Vector2(-13.5, 10.5),
+					c + Vector2(-6.8, 0.0),
+				])
+				draw_colored_polygon(arrow_poly, fill)
+				draw_polyline(PackedVector2Array([arrow_poly[0], arrow_poly[1], arrow_poly[2], arrow_poly[3], arrow_poly[4], arrow_poly[5], arrow_poly[0]]), cyan, 2.0, true)
+				draw_polyline(PackedVector2Array([c + Vector2(-4.2, -6.2), c + Vector2(2.2, 0.0), c + Vector2(-4.2, 6.2)]), white, 2.4, true)
+				draw_polyline(PackedVector2Array([c + Vector2(2.4, -6.2), c + Vector2(8.8, 0.0), c + Vector2(2.4, 6.2)]), white, 2.4, true)
+
+
 var _round_label: Label
 var _prod_label: Label
 var _food_label: Label
@@ -208,6 +321,8 @@ var _upgrade_capital_btn: Button
 var _recruit_soldier_btn: Button
 var _recruit_archer_btn: Button
 var _recruit_raider_btn: Button
+var _build_dock_panel: PanelContainer
+var _build_dock_header: Label
 var _end_turn_btn: Button
 var _difficulty_option: OptionButton
 var _focus_cap_btn: Button
@@ -384,27 +499,41 @@ func refresh(
 	var mine_turns: int = state.get_effective_build_turns(MatchState.NATION_PLAYER, TileState.Building.MINE)
 	var tower_turns: int = state.get_effective_build_turns(MatchState.NATION_PLAYER, TileState.Building.WATCHTOWER)
 	var sel_tile: TileState = state.get_tile(selected_coord) if has_selection else null
-	if sel_tile != null and sel_tile.is_passable():
-		var f_yield: int = state.get_farm_yield_for_terrain(sel_tile.terrain)
-		var m_yield: int = state.get_mine_yield_for_terrain(sel_tile.terrain)
-		var f_tag: String = " Plains!" if sel_tile.terrain == TileState.Terrain.PLAINS else ""
-		var m_tag: String = " Hills!" if sel_tile.terrain == TileState.Terrain.HILLS else ""
-		_farm_btn.text = "Build Farm (%dP, %dT -> +%dF%s)" % [state.tuning.build_farm_cost_prod, farm_turns, f_yield, f_tag]
-		_mine_btn.text = "Build Mine (%dP, %dT -> +%dP%s)" % [state.tuning.build_mine_cost_prod, mine_turns, m_yield, m_tag]
-	else:
-		_farm_btn.text = "Build Farm (%dP, %dT -> +%dF Plains / +%dF)" % [
-			state.tuning.build_farm_cost_prod,
-			farm_turns,
-			state.tuning.farm_food_plains,
-			state.tuning.farm_food_hills,
-		]
-		_mine_btn.text = "Build Mine (%dP, %dT -> +%dP Hills / +%dP)" % [
-			state.tuning.build_mine_cost_prod,
-			mine_turns,
-			state.tuning.mine_prod_hills,
-			state.tuning.mine_prod_plains,
-		]
-	_watchtower_btn.text = "Build Watchtower (%dP, %dT -> +%d Def)" % [
+	var can_show_build_menu: bool = (
+		sel_tile != null
+		and sel_tile.owner_id == MatchState.NATION_PLAYER
+		and sel_tile.is_passable()
+		and sel_tile.feature == TileState.Feature.NONE
+		and sel_tile.building == TileState.Building.NONE
+	)
+	_build_dock_panel.visible = can_show_build_menu
+
+	var f_yield: int = state.get_farm_yield_for_terrain(sel_tile.terrain) if sel_tile != null else state.tuning.farm_food_plains
+	var m_yield: int = state.get_mine_yield_for_terrain(sel_tile.terrain) if sel_tile != null else state.tuning.mine_prod_hills
+	if can_show_build_menu:
+		_build_dock_header.text = "BUILD ON %s %s" % [sel_tile.terrain_label().to_upper(), HexCoord.format_offset(sel_tile.coord)]
+	_farm_btn.text = "Farm\n%dP • +%dF" % [state.tuning.build_farm_cost_prod, f_yield]
+	_mine_btn.text = "Mine\n%dP • +%dP" % [state.tuning.build_mine_cost_prod, m_yield]
+	_watchtower_btn.text = "Watchtower\n%dP • +%dDef" % [
+		state.tuning.build_watchtower_cost_prod,
+		state.tuning.watchtower_defense_bonus,
+	]
+
+	var farm_tooltip: String = "Farm — Food Production\nCost: %d Prod | Build Time: %dT\nYield here: +%d Food/turn (Plains: +%dF, others: +%dF)" % [
+		state.tuning.build_farm_cost_prod,
+		farm_turns,
+		f_yield,
+		state.tuning.farm_food_plains,
+		state.tuning.farm_food_hills,
+	]
+	var mine_tooltip: String = "Mine — Industry Production\nCost: %d Prod | Build Time: %dT\nYield here: +%d Prod/turn (Hills: +%dP, others: +%dP)" % [
+		state.tuning.build_mine_cost_prod,
+		mine_turns,
+		m_yield,
+		state.tuning.mine_prod_hills,
+		state.tuning.mine_prod_plains,
+	]
+	var tower_tooltip: String = "Watchtower — Defensive Fortification\nCost: %d Prod | Build Time: %dT\nBonus: +%d Defense (stacks with terrain)" % [
 		state.tuning.build_watchtower_cost_prod,
 		tower_turns,
 		state.tuning.watchtower_defense_bonus,
@@ -432,24 +561,37 @@ func refresh(
 			state.get_capital_tier_name(player.capital_tier),
 		]
 
-	_recruit_soldier_btn.text = "Soldier (%dP) — %dHP %dAtk" % [
+	var archer_lock_tag: String = "T%d • " % state.tuning.archer_req_capital_tier if player.capital_tier < state.tuning.archer_req_capital_tier else ""
+	var raider_lock_tag: String = "T%d • " % state.tuning.raider_req_capital_tier if player.capital_tier < state.tuning.raider_req_capital_tier else ""
+	_recruit_soldier_btn.text = "Soldier\n%d Prod" % state.tuning.recruit_soldier_cost_prod
+	_recruit_archer_btn.text = "Archer\n%s%d Prod" % [archer_lock_tag, state.tuning.recruit_archer_cost_prod]
+	_recruit_raider_btn.text = "Raider\n%s%d Prod" % [raider_lock_tag, state.tuning.recruit_raider_cost_prod]
+
+	var soldier_tooltip: String = "Soldier — Frontline Infantry\nCost: %d Prod\nHP: %d | Atk: %d | Retal: %d\nMove: %d | Range: %d" % [
 		state.tuning.recruit_soldier_cost_prod,
 		state.tuning.soldier_max_hp,
 		state.tuning.soldier_attack_damage,
+		state.tuning.soldier_retaliation_damage,
+		state.tuning.soldier_move_range_hexes,
+		state.tuning.soldier_attack_range_hexes,
 	]
-	_recruit_archer_btn.text = "Archer (%dP, T%d) — %dHP %dAtk Rng%d" % [
+	var archer_tooltip: String = "Archer — Ranged Support (no retaliation at range 2)\nCost: %d Prod | Requires Capital Tier %d\nHP: %d | Atk: %d | Retal: %d\nMove: %d | Range: %d" % [
 		state.tuning.recruit_archer_cost_prod,
 		state.tuning.archer_req_capital_tier,
 		state.tuning.archer_max_hp,
 		state.tuning.archer_attack_damage,
+		state.tuning.archer_retaliation_damage,
+		state.tuning.archer_move_range_hexes,
 		state.tuning.archer_attack_range_hexes,
 	]
-	_recruit_raider_btn.text = "Raider (%dP, T%d) — %dHP %dAtk Mov%d" % [
+	var raider_tooltip: String = "Raider — Fast Flanker\nCost: %d Prod | Requires Capital Tier %d\nHP: %d | Atk: %d | Retal: %d\nMove: %d | Range: %d" % [
 		state.tuning.recruit_raider_cost_prod,
 		state.tuning.raider_req_capital_tier,
 		state.tuning.raider_max_hp,
 		state.tuning.raider_attack_damage,
+		state.tuning.raider_retaliation_damage,
 		state.tuning.raider_move_range_hexes,
+		state.tuning.raider_attack_range_hexes,
 	]
 
 	var claim_check: ActionResult
@@ -473,13 +615,13 @@ func refresh(
 	var raider_check: ActionResult = rules.validate_recruit_unit(state, MatchState.NATION_PLAYER, UnitState.UnitType.RAIDER)
 
 	_apply_button_check(_claim_btn, claim_check, input_locked)
-	_apply_button_check(_farm_btn, farm_check, input_locked)
-	_apply_button_check(_mine_btn, mine_check, input_locked)
-	_apply_button_check(_watchtower_btn, tower_check, input_locked)
+	_apply_button_check(_farm_btn, farm_check, input_locked, farm_tooltip)
+	_apply_button_check(_mine_btn, mine_check, input_locked, mine_tooltip)
+	_apply_button_check(_watchtower_btn, tower_check, input_locked, tower_tooltip)
 	_apply_button_check(_upgrade_capital_btn, upgrade_check, input_locked)
-	_apply_button_check(_recruit_soldier_btn, soldier_check, input_locked)
-	_apply_button_check(_recruit_archer_btn, archer_check, input_locked)
-	_apply_button_check(_recruit_raider_btn, raider_check, input_locked)
+	_apply_button_check(_recruit_soldier_btn, soldier_check, input_locked, soldier_tooltip)
+	_apply_button_check(_recruit_archer_btn, archer_check, input_locked, archer_tooltip)
+	_apply_button_check(_recruit_raider_btn, raider_check, input_locked, raider_tooltip)
 
 	_end_turn_btn.disabled = input_locked or state.match_over or state.active_nation_id != MatchState.NATION_PLAYER
 
@@ -498,7 +640,7 @@ func refresh(
 			hints.append("Recruit: %s" % soldier_check.reason)
 		_feedback_label.text = "\n".join(hints) if not hints.is_empty() else "Ready."
 	else:
-		_feedback_label.text = "Select a hex to Claim/Build, or Recruit a unit."
+		_feedback_label.text = "Select a hex to Claim/Build, or Recruit below."
 
 	# AI Difficulty selector sync
 	var diff_idx: int = _difficulty_option.get_item_index(int(state.ai_difficulty))
@@ -551,9 +693,19 @@ func refresh(
 			)
 
 
-func _apply_button_check(btn: Button, check: ActionResult, input_locked: bool) -> void:
+func _apply_button_check(
+	btn: Button,
+	check: ActionResult,
+	input_locked: bool,
+	base_tooltip: String = ""
+) -> void:
 	btn.disabled = input_locked or (not check.ok)
-	btn.tooltip_text = "" if check.ok else check.reason
+	if check.ok:
+		btn.tooltip_text = base_tooltip
+	elif base_tooltip.is_empty():
+		btn.tooltip_text = check.reason
+	else:
+		btn.tooltip_text = "%s\n\nUnavailable: %s" % [base_tooltip, check.reason]
 
 
 func _build_ui() -> void:
@@ -700,38 +852,6 @@ func _build_ui() -> void:
 	_claim_btn.pressed.connect(func() -> void: claim_pressed.emit())
 	side_vbox.add_child(_claim_btn)
 
-	_farm_btn = IconActionButton.new("farm", icon_spacer)
-	_farm_btn.custom_minimum_size = Vector2(0.0, 26.0)
-	_farm_btn.pressed.connect(func() -> void: build_improvement_pressed.emit(TileState.Building.FARM))
-	side_vbox.add_child(_farm_btn)
-
-	_mine_btn = IconActionButton.new("mine", icon_spacer)
-	_mine_btn.custom_minimum_size = Vector2(0.0, 26.0)
-	_mine_btn.pressed.connect(func() -> void: build_improvement_pressed.emit(TileState.Building.MINE))
-	side_vbox.add_child(_mine_btn)
-
-	_watchtower_btn = IconActionButton.new("watchtower", icon_spacer)
-	_watchtower_btn.custom_minimum_size = Vector2(0.0, 26.0)
-	_watchtower_btn.pressed.connect(func() -> void: build_improvement_pressed.emit(TileState.Building.WATCHTOWER))
-	side_vbox.add_child(_watchtower_btn)
-
-	side_vbox.add_child(_make_section_header("RECRUIT AT CAPITAL"))
-
-	_recruit_soldier_btn = IconActionButton.new("soldier", icon_spacer)
-	_recruit_soldier_btn.custom_minimum_size = Vector2(0.0, 26.0)
-	_recruit_soldier_btn.pressed.connect(func() -> void: recruit_unit_pressed.emit(UnitState.UnitType.SOLDIER))
-	side_vbox.add_child(_recruit_soldier_btn)
-
-	_recruit_archer_btn = IconActionButton.new("archer", icon_spacer)
-	_recruit_archer_btn.custom_minimum_size = Vector2(0.0, 26.0)
-	_recruit_archer_btn.pressed.connect(func() -> void: recruit_unit_pressed.emit(UnitState.UnitType.ARCHER))
-	side_vbox.add_child(_recruit_archer_btn)
-
-	_recruit_raider_btn = IconActionButton.new("raider", icon_spacer)
-	_recruit_raider_btn.custom_minimum_size = Vector2(0.0, 26.0)
-	_recruit_raider_btn.pressed.connect(func() -> void: recruit_unit_pressed.emit(UnitState.UnitType.RAIDER))
-	side_vbox.add_child(_recruit_raider_btn)
-
 	_feedback_label = _make_label("", 11, Color(0.95, 0.80, 0.55))
 	_feedback_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_feedback_label.custom_minimum_size = Vector2(0.0, 36.0)
@@ -758,6 +878,75 @@ func _build_ui() -> void:
 	)
 	legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side_vbox.add_child(legend)
+
+	# Bottom Action Dock (Recruit at Capital + contextual Build Structure menu)
+	var bottom_dock: HBoxContainer = HBoxContainer.new()
+	bottom_dock.anchor_left = 0.0
+	bottom_dock.anchor_right = 1.0
+	bottom_dock.anchor_top = 1.0
+	bottom_dock.anchor_bottom = 1.0
+	bottom_dock.offset_left = 12.0
+	bottom_dock.offset_right = -364.0
+	bottom_dock.offset_top = -126.0
+	bottom_dock.offset_bottom = -12.0
+	bottom_dock.add_theme_constant_override("separation", 12)
+	bottom_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bottom_dock)
+
+	var card_spacer_img: Image = Image.create_empty(48, 42, false, Image.FORMAT_RGBA8)
+	var card_spacer: ImageTexture = ImageTexture.create_from_image(card_spacer_img)
+
+	var recruit_panel: PanelContainer = PanelContainer.new()
+	recruit_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.13, 0.16, 0.21, 0.96)))
+	bottom_dock.add_child(recruit_panel)
+
+	var recruit_vbox: VBoxContainer = VBoxContainer.new()
+	recruit_vbox.add_theme_constant_override("separation", 6)
+	recruit_panel.add_child(recruit_vbox)
+	recruit_vbox.add_child(_make_section_header("RECRUIT AT CAPITAL"))
+
+	var recruit_hbox: HBoxContainer = HBoxContainer.new()
+	recruit_hbox.add_theme_constant_override("separation", 8)
+	recruit_vbox.add_child(recruit_hbox)
+
+	_recruit_soldier_btn = ActionCardButton.new("soldier", card_spacer)
+	_recruit_soldier_btn.pressed.connect(func() -> void: recruit_unit_pressed.emit(UnitState.UnitType.SOLDIER))
+	recruit_hbox.add_child(_recruit_soldier_btn)
+
+	_recruit_archer_btn = ActionCardButton.new("archer", card_spacer)
+	_recruit_archer_btn.pressed.connect(func() -> void: recruit_unit_pressed.emit(UnitState.UnitType.ARCHER))
+	recruit_hbox.add_child(_recruit_archer_btn)
+
+	_recruit_raider_btn = ActionCardButton.new("raider", card_spacer)
+	_recruit_raider_btn.pressed.connect(func() -> void: recruit_unit_pressed.emit(UnitState.UnitType.RAIDER))
+	recruit_hbox.add_child(_recruit_raider_btn)
+
+	_build_dock_panel = PanelContainer.new()
+	_build_dock_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.13, 0.16, 0.21, 0.96)))
+	_build_dock_panel.visible = false
+	bottom_dock.add_child(_build_dock_panel)
+
+	var build_vbox: VBoxContainer = VBoxContainer.new()
+	build_vbox.add_theme_constant_override("separation", 6)
+	_build_dock_panel.add_child(build_vbox)
+	_build_dock_header = _make_section_header("BUILD STRUCTURE")
+	build_vbox.add_child(_build_dock_header)
+
+	var build_hbox: HBoxContainer = HBoxContainer.new()
+	build_hbox.add_theme_constant_override("separation", 8)
+	build_vbox.add_child(build_hbox)
+
+	_farm_btn = ActionCardButton.new("farm", card_spacer)
+	_farm_btn.pressed.connect(func() -> void: build_improvement_pressed.emit(TileState.Building.FARM))
+	build_hbox.add_child(_farm_btn)
+
+	_mine_btn = ActionCardButton.new("mine", card_spacer)
+	_mine_btn.pressed.connect(func() -> void: build_improvement_pressed.emit(TileState.Building.MINE))
+	build_hbox.add_child(_mine_btn)
+
+	_watchtower_btn = ActionCardButton.new("watchtower", card_spacer)
+	_watchtower_btn.pressed.connect(func() -> void: build_improvement_pressed.emit(TileState.Building.WATCHTOWER))
+	build_hbox.add_child(_watchtower_btn)
 
 	# Victory / Defeat Overlay
 	_overlay = ColorRect.new()

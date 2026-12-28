@@ -18,6 +18,7 @@ const CAMERA_MAX_ZOOM: float = 1.45
 const CAMERA_ZOOM_STEP: float = 0.12
 const DRAG_THRESHOLD_PX: float = 6.0
 const HUD_RIGHT_MARGIN_PX: float = 360.0
+const HUD_BOTTOM_MARGIN_PX: float = 136.0
 
 var layout: HexLayout = null
 var state: MatchState = null
@@ -61,10 +62,11 @@ func clamp_camera() -> void:
 	if camera == null or board_bounds.size == Vector2.ZERO:
 		return
 	var extra_right: float = HUD_RIGHT_MARGIN_PX / maxf(camera.zoom.x, 0.25)
+	var extra_bottom: float = HUD_BOTTOM_MARGIN_PX / maxf(camera.zoom.y, 0.25)
 	var min_x: float = board_bounds.position.x
 	var max_x: float = board_bounds.end.x + extra_right * 0.65
 	var min_y: float = board_bounds.position.y
-	var max_y: float = board_bounds.end.y
+	var max_y: float = board_bounds.end.y + extra_bottom * 0.65
 	camera.position.x = clampf(camera.position.x, min_x, max_x)
 	camera.position.y = clampf(camera.position.y, min_y, max_y)
 
