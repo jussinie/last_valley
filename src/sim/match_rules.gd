@@ -635,6 +635,8 @@ func execute_attack_unit(
 	var is_ranged: bool = preview["is_ranged"] as bool
 
 	attacker.has_acted = true
+	attacker.was_in_combat = true
+	target.was_in_combat = true
 	target.hp -= damage
 	var defeated: bool = target.hp <= 0
 	if defeated:
@@ -746,6 +748,7 @@ func end_turn(state: MatchState) -> ActionResult:
 			"pop_gained": rival_turn["pop_gained"] as int,
 			"completed_buildings": rival_turn["completed_buildings"],
 			"capital_completed_tier": rival_turn["capital_completed_tier"] as int,
+			"healed_units": rival_turn["healed_units"],
 		})
 		return ActionResult.succeed(events)
 
@@ -772,6 +775,7 @@ func end_turn(state: MatchState) -> ActionResult:
 		"pop_gained": player_turn["pop_gained"] as int,
 		"completed_buildings": player_turn["completed_buildings"],
 		"capital_completed_tier": player_turn["capital_completed_tier"] as int,
+		"healed_units": player_turn["healed_units"],
 	})
 	return ActionResult.succeed(events)
 
@@ -814,8 +818,21 @@ func _begin_nation_turn(state: MatchState, nation_id: int, grant_income: bool) -
 			nation.population += 1
 			pop_gained += 1
 
+	var healed_units: Array[Dictionary] = []
+	var heal_amount: int = maxi(state.tuning.unit_out_of_combat_heal_hp, 0)
 	for unit: UnitState in state.get_nation_units(nation_id):
+		if grant_income and heal_amount > 0 and not unit.was_in_combat and unit.hp < unit.max_hp:
+			var gained: int = mini(heal_amount, unit.max_hp - unit.hp)
+			unit.hp += gained
+			healed_units.append({
+				"unit_id": unit.id,
+				"coord": unit.coord,
+				"amount": gained,
+				"hp": unit.hp,
+				"max_hp": unit.max_hp,
+			})
 		unit.has_acted = false
+		unit.was_in_combat = false
 
 	return {
 		"prod_income": prod_income,
@@ -823,6 +840,7 @@ func _begin_nation_turn(state: MatchState, nation_id: int, grant_income: bool) -
 		"pop_gained": pop_gained,
 		"completed_buildings": completed_buildings,
 		"capital_completed_tier": capital_completed_tier,
+		"healed_units": healed_units,
 	}
 
 

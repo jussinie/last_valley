@@ -14,6 +14,7 @@ var coord: Vector2i = Vector2i.ZERO
 var hp: int = 1
 var max_hp: int = 1
 var has_acted: bool = false
+var was_in_combat: bool = false
 
 
 func _init(
@@ -30,6 +31,7 @@ func _init(
 	max_hp = p_max_hp
 	hp = p_max_hp
 	has_acted = false
+	was_in_combat = false
 
 
 func unit_type_label() -> String:

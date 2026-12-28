@@ -21,6 +21,7 @@ func _init() -> void:
 		_check_farms_mines_and_watchtowers(map_def, tuning)
 		_check_capital_tier_progression(map_def, tuning)
 		_check_tactical_combat_and_retaliation(map_def, tuning)
+		_check_out_of_combat_healing(map_def, tuning)
 		_check_rival_ai_turns(map_def, tuning)
 		_check_rival_ai_difficulties_and_tactics(map_def, tuning)
 		_check_landmark_countdown_reset_and_win(map_def, tuning)
@@ -338,6 +339,45 @@ func _check_tactical_combat_and_retaliation(map_def: MapDefinition, tuning: Game
 	_assert(kill_res.ok, "Finishing attack succeeds")
 	_assert(state.get_unit_at(def_coord) == null, "Defeated defender removed from board")
 	_assert(attacker.hp == atk_hp_before_kill, "No retaliation damage taken when defender is defeated")
+
+
+func _check_out_of_combat_healing(map_def: MapDefinition, tuning: GameTuning) -> void:
+	var rules: MatchRules = MatchRules.new()
+	var state: MatchState = rules.create_match(map_def, tuning)
+
+	var p_coord: Vector2i = HexCoord.offset_to_axial(1, 6)
+	var r_coord: Vector2i = HexCoord.offset_to_axial(2, 6)
+
+	var p_unit: UnitState = UnitState.new(state.next_unit_id, MatchState.NATION_PLAYER, p_coord, tuning.soldier_max_hp)
+	state.next_unit_id += 1
+	state.units[p_unit.id] = p_unit
+	state.get_tile(p_coord).unit_id = p_unit.id
+
+	var r_unit: UnitState = UnitState.new(state.next_unit_id, MatchState.NATION_RIVAL, r_coord, tuning.soldier_max_hp)
+	state.next_unit_id += 1
+	state.units[r_unit.id] = r_unit
+	state.get_tile(r_coord).unit_id = r_unit.id
+
+	# Round 1: Player attacks Rival -> both units are in combat
+	_assert(rules.execute_attack_unit(state, MatchState.NATION_PLAYER, p_coord, r_coord).ok, "Attack marks both units in combat")
+	var p_hp_after_atk: int = p_unit.hp
+	var r_hp_after_atk: int = r_unit.hp
+	_assert(p_unit.was_in_combat and r_unit.was_in_combat, "Both attacker and defender flagged as in combat")
+
+	# End Round 1 -> neither should heal at start of Round 2 because both were in combat
+	_assert(rules.end_turn(state).ok, "End player turn 1")
+	_assert(rules.end_turn(state).ok, "End rival turn 1")
+	_assert(p_unit.hp == p_hp_after_atk, "Attacker does not heal after combat turn")
+	_assert(not p_unit.was_in_combat, "Player combat flag resets on new turn")
+
+	# Round 2: Neither unit attacks -> at start of Rival Turn 2, Rival was in combat on Player Turn 1 so does NOT heal yet.
+	# Wait: Rival's Round 1 turn had grant_income=false (no heal) and reset was_in_combat=false.
+	# So during Round 2: Player does nothing -> Rival Turn 2 begins (Rival was out of combat since R1 -> heals +1!).
+	# Rival does nothing -> Player Turn 3 begins (Player was out of combat all of R2 -> heals +1!).
+	_assert(rules.end_turn(state).ok, "End player turn 2 (out of combat)")
+	_assert(r_unit.hp == mini(r_hp_after_atk + tuning.unit_out_of_combat_heal_hp, r_unit.max_hp), "Out-of-combat Rival unit heals +1 HP")
+	_assert(rules.end_turn(state).ok, "End rival turn 2 (out of combat)")
+	_assert(p_unit.hp == mini(p_hp_after_atk + tuning.unit_out_of_combat_heal_hp, p_unit.max_hp), "Out-of-combat Player unit heals +1 HP")
 
 
 func _check_rival_ai_turns(map_def: MapDefinition, tuning: GameTuning) -> void:

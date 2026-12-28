@@ -44,6 +44,7 @@ extends Resource
 @export var raider_move_range_hexes: int = 2
 @export var raider_attack_range_hexes: int = 1
 @export var min_combat_damage: int = 1
+@export var unit_out_of_combat_heal_hp: int = 1
 @export var plains_defense_bonus: int = 0
 @export var forest_defense_bonus: int = 1
 @export var hills_defense_bonus: int = 2

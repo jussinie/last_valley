@@ -405,17 +405,24 @@ func _draw_capital_icon(center: Vector2, owner_id: int, font: Font) -> void:
 
 
 func _draw_farm_visual(tile: TileState, center: Vector2, font: Font) -> void:
-	var building_alpha: float = 0.42 if tile.is_under_construction() else 0.92
-	var stalk_base: Vector2 = center + Vector2(0.0, 2.0)
-	var stalk_col: Color = Color(0.88, 0.82, 0.32, building_alpha)
-	var leaf_col: Color = Color(0.42, 0.86, 0.44, building_alpha)
-	draw_line(stalk_base + Vector2(-7.0, 4.0), stalk_base + Vector2(-10.0, -10.0), stalk_col, 2.0, true)
-	draw_line(stalk_base + Vector2(0.0, 4.0), stalk_base + Vector2(0.0, -13.0), stalk_col, 2.2, true)
-	draw_line(stalk_base + Vector2(7.0, 4.0), stalk_base + Vector2(10.0, -10.0), stalk_col, 2.0, true)
-	draw_circle(stalk_base + Vector2(-10.0, -11.0), 2.5, stalk_col)
-	draw_circle(stalk_base + Vector2(0.0, -14.0), 2.8, stalk_col)
-	draw_circle(stalk_base + Vector2(10.0, -11.0), 2.5, stalk_col)
-	draw_line(stalk_base + Vector2(-8.0, 3.0), stalk_base + Vector2(8.0, 3.0), leaf_col, 2.2, true)
+	var building_alpha: float = 0.42 if tile.is_under_construction() else 0.94
+	var base: Vector2 = center + Vector2(0.0, -2.0)
+	var red: Color = Color(0.90, 0.24, 0.24, building_alpha)
+	var shine: Color = Color(1.0, 0.70, 0.66, building_alpha * 0.85)
+	var stem: Color = Color(0.56, 0.36, 0.20, building_alpha)
+	var leaf_col: Color = Color(0.38, 0.88, 0.42, building_alpha)
+	draw_circle(base + Vector2(-3.5, 1.5), 6.8, red)
+	draw_circle(base + Vector2(3.5, 1.5), 6.8, red)
+	draw_circle(base + Vector2(0.0, 4.2), 5.6, red)
+	draw_circle(base + Vector2(-4.8, -1.0), 2.0, shine)
+	draw_line(base + Vector2(0.0, -4.2), base + Vector2(1.2, -10.5), stem, 2.4, true)
+	var leaf: PackedVector2Array = PackedVector2Array([
+		base + Vector2(1.2, -8.5),
+		base + Vector2(8.0, -10.8),
+		base + Vector2(9.2, -6.4),
+		base + Vector2(3.4, -5.2),
+	])
+	draw_colored_polygon(leaf, leaf_col)
 
 	if tile.is_under_construction():
 		_draw_construction_pill(center, font, tile.construction_turns_remaining)

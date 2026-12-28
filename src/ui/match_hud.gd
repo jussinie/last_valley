@@ -65,6 +65,126 @@ class ResourceIcon extends Control:
 				draw_colored_polygon(dia, Color(1.0, 0.86, 0.36))
 
 
+class IconActionButton extends Button:
+	var icon_kind: String = ""
+
+	func _init(p_kind: String = "", p_spacer: Texture2D = null) -> void:
+		icon_kind = p_kind
+		alignment = HORIZONTAL_ALIGNMENT_LEFT
+		icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		if p_spacer != null:
+			icon = p_spacer
+
+	func _draw() -> void:
+		var c: Vector2 = Vector2(16.0, size.y * 0.5)
+		var alpha: float = 0.42 if disabled else 0.98
+		match icon_kind:
+			"capital":
+				var blue: Color = Color(0.42, 0.76, 1.0, alpha)
+				var gold: Color = Color(1.0, 0.86, 0.36, alpha)
+				draw_rect(Rect2(c + Vector2(-7.0, -1.0), Vector2(14.0, 7.0)), blue, true)
+				draw_rect(Rect2(c + Vector2(-7.0, -5.0), Vector2(3.5, 4.0)), blue, true)
+				draw_rect(Rect2(c + Vector2(-1.75, -6.5), Vector2(3.5, 5.5)), gold, true)
+				draw_rect(Rect2(c + Vector2(3.5, -5.0), Vector2(3.5, 4.0)), blue, true)
+			"claim":
+				var hex_pts: PackedVector2Array = PackedVector2Array()
+				var r: float = 7.5
+				for i: int in range(7):
+					var ang: float = deg_to_rad(float(i % 6) * 60.0)
+					hex_pts.append(c + Vector2(cos(ang) * r, sin(ang) * r))
+				draw_colored_polygon(hex_pts.slice(0, 6), Color(0.24, 0.52, 0.85, alpha * 0.35))
+				draw_polyline(hex_pts, Color(0.45, 0.82, 1.0, alpha), 1.6, true)
+				var plus_col: Color = Color(0.86, 0.96, 1.0, alpha)
+				draw_line(c + Vector2(-3.2, 0.0), c + Vector2(3.2, 0.0), plus_col, 1.8, true)
+				draw_line(c + Vector2(0.0, -3.2), c + Vector2(0.0, 3.2), plus_col, 1.8, true)
+			"farm":
+				var red: Color = Color(0.90, 0.24, 0.24, alpha)
+				var shine: Color = Color(1.0, 0.70, 0.66, alpha * 0.85)
+				var stem: Color = Color(0.56, 0.36, 0.20, alpha)
+				var leaf_col: Color = Color(0.38, 0.88, 0.42, alpha)
+				draw_circle(c + Vector2(-2.3, 1.2), 4.6, red)
+				draw_circle(c + Vector2(2.3, 1.2), 4.6, red)
+				draw_circle(c + Vector2(0.0, 3.0), 3.8, red)
+				draw_circle(c + Vector2(-3.2, -0.5), 1.3, shine)
+				draw_line(c + Vector2(0.0, -2.8), c + Vector2(0.8, -7.2), stem, 1.8, true)
+				var leaf: PackedVector2Array = PackedVector2Array([
+					c + Vector2(0.8, -5.8),
+					c + Vector2(5.2, -7.2),
+					c + Vector2(6.0, -4.4),
+					c + Vector2(2.2, -3.6),
+				])
+				draw_colored_polygon(leaf, leaf_col)
+			"mine":
+				var main_c: PackedVector2Array = PackedVector2Array([
+					c + Vector2(-1.0, -7.5),
+					c + Vector2(3.5, -1.5),
+					c + Vector2(1.5, 6.0),
+					c + Vector2(-3.5, 6.0),
+					c + Vector2(-5.5, -1.5),
+				])
+				var side_c: PackedVector2Array = PackedVector2Array([
+					c + Vector2(4.0, -4.5),
+					c + Vector2(7.5, 1.0),
+					c + Vector2(5.0, 6.0),
+					c + Vector2(1.8, 3.5),
+				])
+				draw_colored_polygon(main_c, Color(0.96, 0.74, 0.25, alpha))
+				draw_colored_polygon(side_c, Color(0.84, 0.56, 0.16, alpha))
+				draw_line(c + Vector2(-1.0, -5.8), c + Vector2(-2.2, 3.0), Color(1.0, 0.94, 0.66, alpha * 0.9), 1.4, true)
+			"watchtower":
+				var stone: Color = Color(0.74, 0.84, 0.94, alpha)
+				var door: Color = Color(0.24, 0.32, 0.42, alpha)
+				draw_rect(Rect2(c + Vector2(-5.0, -3.5), Vector2(10.0, 9.5)), stone, true)
+				draw_rect(Rect2(c + Vector2(-6.5, -7.0), Vector2(3.0, 3.5)), stone, true)
+				draw_rect(Rect2(c + Vector2(-1.5, -7.0), Vector2(3.0, 3.5)), stone, true)
+				draw_rect(Rect2(c + Vector2(3.5, -7.0), Vector2(3.0, 3.5)), stone, true)
+				draw_rect(Rect2(c + Vector2(-1.5, 0.5), Vector2(3.0, 5.5)), door, true)
+			"soldier":
+				var fill: Color = Color(0.24, 0.58, 0.96, alpha)
+				var trim: Color = Color(0.92, 0.95, 1.0, alpha)
+				var shield: PackedVector2Array = PackedVector2Array([
+					c + Vector2(-6.5, -6.5),
+					c + Vector2(6.5, -6.5),
+					c + Vector2(6.5, 0.5),
+					c + Vector2(0.0, 7.5),
+					c + Vector2(-6.5, 0.5),
+				])
+				draw_colored_polygon(shield, fill)
+				draw_polyline(PackedVector2Array([shield[0], shield[1], shield[2], shield[3], shield[4], shield[0]]), trim, 1.4, true)
+				draw_line(c + Vector2(0.0, -4.5), c + Vector2(0.0, 4.0), trim, 1.8, true)
+				draw_line(c + Vector2(-3.0, 1.0), c + Vector2(3.0, 1.0), trim, 1.6, true)
+			"archer":
+				var fill: Color = Color(0.24, 0.58, 0.96, alpha)
+				var gold: Color = Color(1.0, 0.86, 0.34, alpha)
+				var white: Color = Color(0.96, 0.98, 1.0, alpha)
+				var dia: PackedVector2Array = PackedVector2Array([
+					c + Vector2(0.0, -8.0),
+					c + Vector2(7.5, 0.0),
+					c + Vector2(0.0, 8.0),
+					c + Vector2(-7.5, 0.0),
+				])
+				draw_colored_polygon(dia, fill)
+				draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), gold, 1.4, true)
+				draw_arc(c + Vector2(-1.0, 0.0), 4.2, -PI * 0.42, PI * 0.42, 10, gold, 1.6, true)
+				draw_line(c + Vector2(-3.5, 0.0), c + Vector2(4.5, 0.0), white, 1.4, true)
+			"raider":
+				var fill: Color = Color(0.24, 0.58, 0.96, alpha)
+				var cyan: Color = Color(0.42, 0.96, 0.86, alpha)
+				var white: Color = Color(0.96, 0.98, 1.0, alpha)
+				var arrow_poly: PackedVector2Array = PackedVector2Array([
+					c + Vector2(-7.0, -5.5),
+					c + Vector2(1.5, -6.5),
+					c + Vector2(8.0, 0.0),
+					c + Vector2(1.5, 6.5),
+					c + Vector2(-7.0, 5.5),
+					c + Vector2(-3.5, 0.0),
+				])
+				draw_colored_polygon(arrow_poly, fill)
+				draw_polyline(PackedVector2Array([arrow_poly[0], arrow_poly[1], arrow_poly[2], arrow_poly[3], arrow_poly[4], arrow_poly[5], arrow_poly[0]]), cyan, 1.4, true)
+				draw_polyline(PackedVector2Array([c + Vector2(-2.2, -3.2), c + Vector2(1.2, 0.0), c + Vector2(-2.2, 3.2)]), white, 1.5, true)
+				draw_polyline(PackedVector2Array([c + Vector2(1.2, -3.2), c + Vector2(4.6, 0.0), c + Vector2(1.2, 3.2)]), white, 1.5, true)
+
+
 var _round_label: Label
 var _prod_label: Label
 var _food_label: Label
@@ -98,9 +218,17 @@ var _result_title: Label
 var _result_body: Label
 var _modal_difficulty_option: OptionButton
 
+var _start_overlay: ColorRect
+var _start_hell_btn: Button
+
 
 func _ready() -> void:
 	_build_ui()
+
+
+func set_start_prompt_visible(is_visible: bool) -> void:
+	if _start_overlay != null:
+		_start_overlay.visible = is_visible
 
 
 func refresh(
@@ -392,6 +520,12 @@ func refresh(
 	else:
 		_rival_log_label.text = "\n".join(state.last_rival_events)
 
+	if _start_hell_btn != null:
+		_start_hell_btn.text = "Hell — Threat-aware AI (+%d start Prod, +%d/turn)" % [
+			state.tuning.hell_rival_starting_prod_bonus,
+			state.tuning.hell_rival_prod_per_turn_bonus,
+		]
+
 	# Victory / Defeat modal
 	_overlay.visible = state.match_over
 	if state.match_over:
@@ -553,45 +687,48 @@ func _build_ui() -> void:
 	side_vbox.add_child(HSeparator.new())
 	side_vbox.add_child(_make_section_header("CAPITAL & TERRITORY"))
 
-	_upgrade_capital_btn = Button.new()
-	_upgrade_capital_btn.custom_minimum_size = Vector2(0.0, 26.0)
+	var spacer_img: Image = Image.create_empty(22, 18, false, Image.FORMAT_RGBA8)
+	var icon_spacer: ImageTexture = ImageTexture.create_from_image(spacer_img)
+
+	_upgrade_capital_btn = IconActionButton.new("capital", icon_spacer)
+	_upgrade_capital_btn.custom_minimum_size = Vector2(0.0, 27.0)
 	_upgrade_capital_btn.pressed.connect(func() -> void: upgrade_capital_pressed.emit())
 	side_vbox.add_child(_upgrade_capital_btn)
 
-	_claim_btn = Button.new()
-	_claim_btn.custom_minimum_size = Vector2(0.0, 24.0)
+	_claim_btn = IconActionButton.new("claim", icon_spacer)
+	_claim_btn.custom_minimum_size = Vector2(0.0, 26.0)
 	_claim_btn.pressed.connect(func() -> void: claim_pressed.emit())
 	side_vbox.add_child(_claim_btn)
 
-	_farm_btn = Button.new()
-	_farm_btn.custom_minimum_size = Vector2(0.0, 24.0)
+	_farm_btn = IconActionButton.new("farm", icon_spacer)
+	_farm_btn.custom_minimum_size = Vector2(0.0, 26.0)
 	_farm_btn.pressed.connect(func() -> void: build_improvement_pressed.emit(TileState.Building.FARM))
 	side_vbox.add_child(_farm_btn)
 
-	_mine_btn = Button.new()
-	_mine_btn.custom_minimum_size = Vector2(0.0, 24.0)
+	_mine_btn = IconActionButton.new("mine", icon_spacer)
+	_mine_btn.custom_minimum_size = Vector2(0.0, 26.0)
 	_mine_btn.pressed.connect(func() -> void: build_improvement_pressed.emit(TileState.Building.MINE))
 	side_vbox.add_child(_mine_btn)
 
-	_watchtower_btn = Button.new()
-	_watchtower_btn.custom_minimum_size = Vector2(0.0, 24.0)
+	_watchtower_btn = IconActionButton.new("watchtower", icon_spacer)
+	_watchtower_btn.custom_minimum_size = Vector2(0.0, 26.0)
 	_watchtower_btn.pressed.connect(func() -> void: build_improvement_pressed.emit(TileState.Building.WATCHTOWER))
 	side_vbox.add_child(_watchtower_btn)
 
 	side_vbox.add_child(_make_section_header("RECRUIT AT CAPITAL"))
 
-	_recruit_soldier_btn = Button.new()
-	_recruit_soldier_btn.custom_minimum_size = Vector2(0.0, 24.0)
+	_recruit_soldier_btn = IconActionButton.new("soldier", icon_spacer)
+	_recruit_soldier_btn.custom_minimum_size = Vector2(0.0, 26.0)
 	_recruit_soldier_btn.pressed.connect(func() -> void: recruit_unit_pressed.emit(UnitState.UnitType.SOLDIER))
 	side_vbox.add_child(_recruit_soldier_btn)
 
-	_recruit_archer_btn = Button.new()
-	_recruit_archer_btn.custom_minimum_size = Vector2(0.0, 24.0)
+	_recruit_archer_btn = IconActionButton.new("archer", icon_spacer)
+	_recruit_archer_btn.custom_minimum_size = Vector2(0.0, 26.0)
 	_recruit_archer_btn.pressed.connect(func() -> void: recruit_unit_pressed.emit(UnitState.UnitType.ARCHER))
 	side_vbox.add_child(_recruit_archer_btn)
 
-	_recruit_raider_btn = Button.new()
-	_recruit_raider_btn.custom_minimum_size = Vector2(0.0, 24.0)
+	_recruit_raider_btn = IconActionButton.new("raider", icon_spacer)
+	_recruit_raider_btn.custom_minimum_size = Vector2(0.0, 26.0)
 	_recruit_raider_btn.pressed.connect(func() -> void: recruit_unit_pressed.emit(UnitState.UnitType.RAIDER))
 	side_vbox.add_child(_recruit_raider_btn)
 
@@ -677,6 +814,59 @@ func _build_ui() -> void:
 	replay_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	replay_btn.pressed.connect(func() -> void: restart_pressed.emit())
 	modal_vbox.add_child(replay_btn)
+
+	# Startup AI Difficulty Selection Overlay
+	_start_overlay = ColorRect.new()
+	_start_overlay.color = Color(0.04, 0.06, 0.09, 0.80)
+	_start_overlay.anchor_left = 0.0
+	_start_overlay.anchor_right = 1.0
+	_start_overlay.anchor_top = 0.0
+	_start_overlay.anchor_bottom = 1.0
+	_start_overlay.visible = false
+	add_child(_start_overlay)
+
+	var start_center: CenterContainer = CenterContainer.new()
+	start_center.anchor_left = 0.0
+	start_center.anchor_right = 1.0
+	start_center.anchor_top = 0.0
+	start_center.anchor_bottom = 1.0
+	_start_overlay.add_child(start_center)
+
+	var start_modal: PanelContainer = PanelContainer.new()
+	start_modal.custom_minimum_size = Vector2(460.0, 270.0)
+	start_modal.add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.18, 0.24, 0.98)))
+	start_center.add_child(start_modal)
+
+	var start_vbox: VBoxContainer = VBoxContainer.new()
+	start_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	start_vbox.add_theme_constant_override("separation", 12)
+	start_modal.add_child(start_vbox)
+
+	var start_title: Label = _make_label("THE LAST VALLEY", 26, Color(0.96, 0.98, 1.0))
+	start_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	start_vbox.add_child(start_title)
+
+	var start_sub: Label = _make_label("Select Opponent AI Difficulty", 14, Color(0.76, 0.84, 0.94))
+	start_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	start_vbox.add_child(start_sub)
+
+	var normal_btn: Button = Button.new()
+	normal_btn.text = "Normal — Approachable baseline AI (equal resources)"
+	normal_btn.custom_minimum_size = Vector2(400.0, 40.0)
+	normal_btn.pressed.connect(func() -> void: difficulty_selected.emit(MatchState.AIDifficulty.NORMAL, true))
+	start_vbox.add_child(normal_btn)
+
+	var difficult_btn: Button = Button.new()
+	difficult_btn.text = "Difficult — Smart tactical & economic AI (equal resources)"
+	difficult_btn.custom_minimum_size = Vector2(400.0, 40.0)
+	difficult_btn.pressed.connect(func() -> void: difficulty_selected.emit(MatchState.AIDifficulty.DIFFICULT, true))
+	start_vbox.add_child(difficult_btn)
+
+	_start_hell_btn = Button.new()
+	_start_hell_btn.text = "Hell — Threat-aware AI (+3 start Prod, +2/turn)"
+	_start_hell_btn.custom_minimum_size = Vector2(400.0, 40.0)
+	_start_hell_btn.pressed.connect(func() -> void: difficulty_selected.emit(MatchState.AIDifficulty.HELL, true))
+	start_vbox.add_child(_start_hell_btn)
 
 
 func _make_difficulty_option() -> OptionButton:

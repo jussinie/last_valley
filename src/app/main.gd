@@ -33,6 +33,7 @@ var _hover_combat_preview: Dictionary = {}
 var _input_locked: bool = false
 var _match_generation: int = 0
 var _ai_difficulty: MatchState.AIDifficulty = MatchState.AIDifficulty.NORMAL
+var _awaiting_difficulty_choice: bool = true
 var _feedback_message: String = ""
 
 
@@ -71,6 +72,9 @@ func _ready() -> void:
 	_hud.difficulty_selected.connect(_on_difficulty_selected)
 
 	_start_new_match()
+	_awaiting_difficulty_choice = true
+	_board_input.set_input_locked(true)
+	_hud.set_start_prompt_visible(true)
 
 
 func _start_new_match() -> void:
@@ -356,6 +360,11 @@ func _on_end_turn_pressed() -> void:
 		_feedback_message = to_rival.reason
 		_sync_views()
 		return
+	for r_ev: Dictionary in to_rival.events:
+		if r_ev.get("type", "") == "turn_started":
+			for h_var: Variant in (r_ev.get("healed_units", []) as Array):
+				var h_ev: Dictionary = h_var as Dictionary
+				_board_view.add_floating_text(h_ev["coord"] as Vector2i, "+%d HP" % (h_ev["amount"] as int), Color(0.45, 0.96, 0.56))
 
 	var _rival_log: Array[String] = _rival_ai.execute_turn(_state, _rules)
 
@@ -388,6 +397,10 @@ func _on_end_turn_pressed() -> void:
 				var b_name: String = b_ev["building_name"] as String
 				notes.append("%s online!" % b_name)
 				_board_view.add_floating_text(b_coord, "%s ONLINE!" % b_name.to_upper(), Color(0.88, 0.98, 0.62), -28.0)
+			var healed_list: Array = ev.get("healed_units", []) as Array
+			for h_var: Variant in healed_list:
+				var h_ev: Dictionary = h_var as Dictionary
+				_board_view.add_floating_text(h_ev["coord"] as Vector2i, "+%d HP" % (h_ev["amount"] as int), Color(0.45, 0.96, 0.56))
 		_spawn_player_income_popups()
 		var extra_note: String = (" | " + ", ".join(notes)) if not notes.is_empty() else ""
 		_feedback_message = "Round %d (+%d Prod, +%d Food%s)." % [
@@ -430,6 +443,11 @@ func _on_restart_pressed() -> void:
 
 func _on_difficulty_selected(difficulty: MatchState.AIDifficulty, restart_immediately: bool) -> void:
 	_ai_difficulty = difficulty
+	if _awaiting_difficulty_choice:
+		_awaiting_difficulty_choice = false
+		_hud.set_start_prompt_visible(false)
+		_start_new_match()
+		return
 	if restart_immediately:
 		_start_new_match()
 		_feedback_message = "Started new match — AI Difficulty: %s." % MatchState.get_difficulty_name(_ai_difficulty)
