@@ -119,6 +119,83 @@ func get_building_name(building_type: TileState.Building) -> String:
 	return "Building"
 
 
+func get_unit_cost(state: MatchState, unit_type: UnitState.UnitType) -> int:
+	match unit_type:
+		UnitState.UnitType.SOLDIER:
+			return state.tuning.recruit_soldier_cost_prod
+		UnitState.UnitType.ARCHER:
+			return state.tuning.recruit_archer_cost_prod
+		UnitState.UnitType.RAIDER:
+			return state.tuning.recruit_raider_cost_prod
+	return 0
+
+
+func get_unit_name(unit_type: UnitState.UnitType) -> String:
+	match unit_type:
+		UnitState.UnitType.SOLDIER:
+			return "Soldier"
+		UnitState.UnitType.ARCHER:
+			return "Archer"
+		UnitState.UnitType.RAIDER:
+			return "Raider"
+	return "Unit"
+
+
+func get_unit_max_hp(state: MatchState, unit_type: UnitState.UnitType) -> int:
+	match unit_type:
+		UnitState.UnitType.SOLDIER:
+			return state.tuning.soldier_max_hp
+		UnitState.UnitType.ARCHER:
+			return state.tuning.archer_max_hp
+		UnitState.UnitType.RAIDER:
+			return state.tuning.raider_max_hp
+	return state.tuning.soldier_max_hp
+
+
+func get_unit_attack_damage(state: MatchState, unit_type: UnitState.UnitType) -> int:
+	match unit_type:
+		UnitState.UnitType.SOLDIER:
+			return state.tuning.soldier_attack_damage
+		UnitState.UnitType.ARCHER:
+			return state.tuning.archer_attack_damage
+		UnitState.UnitType.RAIDER:
+			return state.tuning.raider_attack_damage
+	return state.tuning.soldier_attack_damage
+
+
+func get_unit_retaliation_damage(state: MatchState, unit_type: UnitState.UnitType) -> int:
+	match unit_type:
+		UnitState.UnitType.SOLDIER:
+			return state.tuning.soldier_retaliation_damage
+		UnitState.UnitType.ARCHER:
+			return state.tuning.archer_retaliation_damage
+		UnitState.UnitType.RAIDER:
+			return state.tuning.raider_retaliation_damage
+	return state.tuning.soldier_retaliation_damage
+
+
+func get_unit_move_range(state: MatchState, unit_type: UnitState.UnitType) -> int:
+	match unit_type:
+		UnitState.UnitType.SOLDIER:
+			return state.tuning.soldier_move_range_hexes
+		UnitState.UnitType.ARCHER:
+			return state.tuning.archer_move_range_hexes
+		UnitState.UnitType.RAIDER:
+			return state.tuning.raider_move_range_hexes
+	return state.tuning.soldier_move_range_hexes
+
+
+func get_unit_attack_range(state: MatchState, unit_type: UnitState.UnitType) -> int:
+	match unit_type:
+		UnitState.UnitType.SOLDIER:
+			return state.tuning.soldier_attack_range_hexes
+		UnitState.UnitType.ARCHER:
+			return state.tuning.archer_attack_range_hexes
+		UnitState.UnitType.RAIDER:
+			return state.tuning.raider_attack_range_hexes
+	return 1
+
+
 func validate_claim_tile(state: MatchState, nation_id: int, coord: Vector2i) -> ActionResult:
 	var common: ActionResult = _validate_econ_prereqs(
 		state,
@@ -227,12 +304,13 @@ func execute_build_mine(state: MatchState, nation_id: int, coord: Vector2i) -> A
 	return execute_build_improvement(state, nation_id, coord, TileState.Building.MINE)
 
 
-func validate_recruit_soldier(state: MatchState, nation_id: int) -> ActionResult:
-	var common: ActionResult = _validate_econ_prereqs(
-		state,
-		nation_id,
-		state.tuning.recruit_soldier_cost_prod
-	)
+func validate_recruit_unit(
+	state: MatchState,
+	nation_id: int,
+	unit_type: UnitState.UnitType
+) -> ActionResult:
+	var cost: int = get_unit_cost(state, unit_type)
+	var common: ActionResult = _validate_econ_prereqs(state, nation_id, cost)
 	if not common.ok:
 		return common
 
@@ -253,33 +331,49 @@ func validate_recruit_soldier(state: MatchState, nation_id: int) -> ActionResult
 	return ActionResult.succeed()
 
 
-func execute_recruit_soldier(state: MatchState, nation_id: int) -> ActionResult:
-	var check: ActionResult = validate_recruit_soldier(state, nation_id)
+func execute_recruit_unit(
+	state: MatchState,
+	nation_id: int,
+	unit_type: UnitState.UnitType
+) -> ActionResult:
+	var check: ActionResult = validate_recruit_unit(state, nation_id, unit_type)
 	if not check.ok:
 		return check
 
+	var cost: int = get_unit_cost(state, unit_type)
 	var nation: NationState = state.get_nation(nation_id)
 	var capital_tile: TileState = state.get_tile(nation.capital_coord)
-	nation.production -= state.tuning.recruit_soldier_cost_prod
+	nation.production -= cost
 	nation.econ_actions_used += 1
 
 	var unit: UnitState = UnitState.new(
 		state.next_unit_id,
 		nation_id,
 		nation.capital_coord,
-		state.tuning.soldier_max_hp
+		get_unit_max_hp(state, unit_type),
+		unit_type
 	)
 	state.next_unit_id += 1
 	state.units[unit.id] = unit
 	capital_tile.unit_id = unit.id
 
 	return ActionResult.succeed([{
-		"type": "recruit_soldier",
+		"type": "recruit_unit",
+		"unit_type": unit_type,
+		"unit_name": get_unit_name(unit_type),
 		"nation_id": nation_id,
 		"unit_id": unit.id,
 		"coord": nation.capital_coord,
-		"cost": state.tuning.recruit_soldier_cost_prod,
+		"cost": cost,
 	}])
+
+
+func validate_recruit_soldier(state: MatchState, nation_id: int) -> ActionResult:
+	return validate_recruit_unit(state, nation_id, UnitState.UnitType.SOLDIER)
+
+
+func execute_recruit_soldier(state: MatchState, nation_id: int) -> ActionResult:
+	return execute_recruit_unit(state, nation_id, UnitState.UnitType.SOLDIER)
 
 
 func validate_move_unit(
@@ -307,9 +401,12 @@ func validate_move_unit(
 		return ActionResult.fail("Cannot move onto impassable mountains.")
 	if target_tile.has_unit():
 		return ActionResult.fail("Target tile is occupied.")
+	var move_range: int = get_unit_move_range(state, unit.unit_type)
 	var dist: int = HexCoord.distance(from_coord, to_coord)
-	if dist < 1 or dist > state.tuning.soldier_move_range_hexes:
+	if dist < 1 or dist > move_range:
 		return ActionResult.fail("Target tile is out of movement range.")
+	if dist > 1 and not _get_reachable_move_coords(state, from_coord, move_range).has(to_coord):
+		return ActionResult.fail("Path to target tile is blocked.")
 
 	return ActionResult.succeed()
 
@@ -360,8 +457,12 @@ func validate_attack_unit(
 	if attacker.has_acted:
 		return ActionResult.fail("Unit has already acted this turn.")
 
-	if not HexCoord.is_adjacent(attacker_coord, target_coord):
-		return ActionResult.fail("Target must be adjacent to attack.")
+	var atk_range: int = get_unit_attack_range(state, attacker.unit_type)
+	var dist: int = HexCoord.distance(attacker_coord, target_coord)
+	if dist < 1 or dist > atk_range:
+		if atk_range == 1:
+			return ActionResult.fail("Target must be adjacent to attack.")
+		return ActionResult.fail("Target is out of attack range (max %d hexes)." % atk_range)
 
 	var target: UnitState = state.get_unit_at(target_coord)
 	if target == null:
@@ -382,22 +483,28 @@ func preview_combat(
 	if attacker == null or target == null:
 		return {"valid": false}
 
+	var dist: int = HexCoord.distance(attacker_coord, target_coord)
+	var is_ranged: bool = dist > 1
 	var defender_def: int = state.get_tile_defense_bonus(target_coord)
 	var attacker_def: int = state.get_tile_defense_bonus(attacker_coord)
 	var min_dmg: int = state.tuning.min_combat_damage
 
-	var damage: int = maxi(state.tuning.soldier_attack_damage - defender_def, min_dmg)
+	var base_atk: int = get_unit_attack_damage(state, attacker.unit_type)
+	var damage: int = maxi(base_atk - defender_def, min_dmg)
 	var defender_hp_after: int = maxi(target.hp - damage, 0)
 	var defender_defeated: bool = target.hp - damage <= 0
 
+	# Ranged attacks (distance > 1) do not trigger melee retaliation.
 	var retaliation: int = 0
-	if not defender_defeated:
-		retaliation = maxi(state.tuning.soldier_retaliation_damage - attacker_def, min_dmg)
+	if not defender_defeated and not is_ranged:
+		var base_retal: int = get_unit_retaliation_damage(state, target.unit_type)
+		retaliation = maxi(base_retal - attacker_def, min_dmg)
 	var attacker_hp_after: int = maxi(attacker.hp - retaliation, 0)
-	var attacker_defeated: bool = (not defender_defeated) and (attacker.hp - retaliation <= 0)
+	var attacker_defeated: bool = (not defender_defeated) and (not is_ranged) and (attacker.hp - retaliation <= 0)
 
 	return {
 		"valid": true,
+		"is_ranged": is_ranged,
 		"damage": damage,
 		"defender_def": defender_def,
 		"defender_hp_after": defender_hp_after,
@@ -424,6 +531,7 @@ func execute_attack_unit(
 	var preview: Dictionary = preview_combat(state, attacker_coord, target_coord)
 	var damage: int = preview["damage"] as int
 	var retaliation: int = preview["retaliation"] as int
+	var is_ranged: bool = preview["is_ranged"] as bool
 
 	attacker.has_acted = true
 	target.hp -= damage
@@ -446,9 +554,12 @@ func execute_attack_unit(
 		"type": "attack_unit",
 		"nation_id": nation_id,
 		"attacker_id": attacker.id,
+		"attacker_name": attacker.unit_type_label(),
 		"target_id": target.id,
+		"target_name": target.unit_type_label(),
 		"from": attacker_coord,
 		"to": target_coord,
+		"is_ranged": is_ranged,
 		"damage": damage,
 		"defeated": defeated,
 		"remaining_hp": maxi(target.hp, 0),
@@ -466,10 +577,11 @@ func get_legal_moves(state: MatchState, unit_coord: Vector2i) -> Array[Vector2i]
 	if unit == null or unit.owner_id != state.active_nation_id or unit.has_acted or state.match_over:
 		return moves
 
-	# MVP supports 1-hex movement; checks all adjacent hexes through validate_move_unit.
-	for neighbor: Vector2i in HexCoord.neighbors(unit_coord):
-		if validate_move_unit(state, unit.owner_id, unit_coord, neighbor).ok:
-			moves.append(neighbor)
+	var move_range: int = get_unit_move_range(state, unit.unit_type)
+	var reachable: Array[Vector2i] = _get_reachable_move_coords(state, unit_coord, move_range)
+	for coord: Vector2i in reachable:
+		if validate_move_unit(state, unit.owner_id, unit_coord, coord).ok:
+			moves.append(coord)
 	return moves
 
 
@@ -479,10 +591,38 @@ func get_legal_attacks(state: MatchState, unit_coord: Vector2i) -> Array[Vector2
 	if unit == null or unit.owner_id != state.active_nation_id or unit.has_acted or state.match_over:
 		return targets
 
-	for neighbor: Vector2i in HexCoord.neighbors(unit_coord):
-		if validate_attack_unit(state, unit.owner_id, unit_coord, neighbor).ok:
-			targets.append(neighbor)
+	var atk_range: int = get_unit_attack_range(state, unit.unit_type)
+	for coord: Vector2i in state.tile_coords:
+		var dist: int = HexCoord.distance(unit_coord, coord)
+		if dist >= 1 and dist <= atk_range:
+			if validate_attack_unit(state, unit.owner_id, unit_coord, coord).ok:
+				targets.append(coord)
 	return targets
+
+
+func _get_reachable_move_coords(state: MatchState, start: Vector2i, max_steps: int) -> Array[Vector2i]:
+	var reachable: Array[Vector2i] = []
+	if max_steps <= 0:
+		return reachable
+	var visited: Dictionary = {start: 0}
+	var queue: Array[Vector2i] = [start]
+	var head: int = 0
+	while head < queue.size():
+		var current: Vector2i = queue[head]
+		head += 1
+		var depth: int = visited[current] as int
+		if depth >= max_steps:
+			continue
+		for neighbor: Vector2i in HexCoord.neighbors(current):
+			if visited.has(neighbor):
+				continue
+			var tile: TileState = state.get_tile(neighbor)
+			if tile == null or not tile.is_passable() or tile.has_unit():
+				continue
+			visited[neighbor] = depth + 1
+			reachable.append(neighbor)
+			queue.append(neighbor)
+	return reachable
 
 
 func end_turn(state: MatchState) -> ActionResult:

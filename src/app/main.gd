@@ -52,7 +52,7 @@ func _ready() -> void:
 	add_child(_hud)
 	_hud.claim_pressed.connect(_on_claim_pressed)
 	_hud.build_improvement_pressed.connect(_on_build_improvement_pressed)
-	_hud.recruit_pressed.connect(_on_recruit_pressed)
+	_hud.recruit_unit_pressed.connect(_on_recruit_unit_pressed)
 	_hud.end_turn_pressed.connect(_on_end_turn_pressed)
 	_hud.restart_pressed.connect(_on_restart_pressed)
 
@@ -74,7 +74,7 @@ func _start_new_match() -> void:
 	_has_hover = false
 	_has_hover_attack = false
 	_hover_combat_preview = {}
-	_feedback_message = "Match started. Claim, build (Farm/Mine/Watchtower), or recruit a soldier!"
+	_feedback_message = "Match started. Claim, build (Farm/Mine/Watchtower), or recruit Soldier/Archer/Raider!"
 	_sync_views()
 
 
@@ -100,6 +100,8 @@ func _on_hex_clicked(coord: Vector2i) -> void:
 	if not _state.match_over and _has_selection and _state.active_nation_id == MatchState.NATION_PLAYER:
 		if _legal_moves.has(coord):
 			var from_coord: Vector2i = _selected_coord
+			var moving_unit: UnitState = _state.get_unit_at(from_coord)
+			var unit_name: String = moving_unit.unit_type_label() if moving_unit != null else "Unit"
 			var move_res: ActionResult = _rules.execute_move_unit(
 				_state,
 				MatchState.NATION_PLAYER,
@@ -108,7 +110,7 @@ func _on_hex_clicked(coord: Vector2i) -> void:
 			)
 			if move_res.ok:
 				_selected_coord = coord
-				_feedback_message = "Soldier moved to %s." % HexCoord.format_offset(coord)
+				_feedback_message = "%s moved to %s." % [unit_name, HexCoord.format_offset(coord)]
 				_board_view.add_action_trail(from_coord, coord, Color(0.32, 0.95, 0.72, 0.9))
 				_lock_input_briefly()
 			else:
@@ -131,25 +133,41 @@ func _on_hex_clicked(coord: Vector2i) -> void:
 				var defeated: bool = ev["defeated"] as bool
 				var retal: int = ev["retaliation"] as int
 				var atk_defeated: bool = ev["attacker_defeated"] as bool
+				var is_ranged: bool = ev["is_ranged"] as bool
+				var atk_name: String = ev["attacker_name"] as String
+				var tgt_name: String = ev["target_name"] as String
 
-				_board_view.add_action_trail(from_coord, coord, Color(1.0, 0.45, 0.20, 0.95))
+				var trail_color: Color = Color(1.0, 0.78, 0.25, 0.95) if is_ranged else Color(1.0, 0.45, 0.20, 0.95)
+				_board_view.add_action_trail(from_coord, coord, trail_color, is_ranged)
 				_board_view.add_floating_text(coord, "-%d" % dmg, Color(1.0, 0.42, 0.32))
 				if retal > 0:
 					_board_view.add_floating_text(from_coord, "-%d" % retal, Color(1.0, 0.75, 0.35))
 
 				if defeated:
-					_feedback_message = "Attacked Rival at %s for %d damage — defeated!" % [
+					_feedback_message = "%s defeated Rival %s at %s (-%d dmg)!" % [
+						atk_name,
+						tgt_name,
 						HexCoord.format_offset(coord),
 						dmg,
 					]
 				elif atk_defeated:
-					_feedback_message = "Dealt %d dmg, but Rival retaliated for %d and defeated your soldier!" % [
+					_feedback_message = "%s dealt %d dmg, but Rival retaliated for %d and defeated it!" % [
+						atk_name,
 						dmg,
 						retal,
 					]
+				elif is_ranged:
+					var rem_r: int = ev["remaining_hp"] as int
+					_feedback_message = "%s shot Rival %s for %d dmg (%d HP left, no retaliation)." % [
+						atk_name,
+						tgt_name,
+						dmg,
+						rem_r,
+					]
 				else:
 					var rem: int = ev["remaining_hp"] as int
-					_feedback_message = "Dealt %d dmg (%d HP left); took %d retaliation." % [
+					_feedback_message = "%s dealt %d dmg (%d HP left); took %d retaliation." % [
+						atk_name,
 						dmg,
 						rem,
 						retal,
@@ -238,16 +256,17 @@ func _on_build_improvement_pressed(building_type: TileState.Building) -> void:
 	_sync_views()
 
 
-func _on_recruit_pressed() -> void:
+func _on_recruit_unit_pressed(unit_type: UnitState.UnitType) -> void:
 	if _input_locked:
 		return
-	var res: ActionResult = _rules.execute_recruit_soldier(_state, MatchState.NATION_PLAYER)
+	var res: ActionResult = _rules.execute_recruit_unit(_state, MatchState.NATION_PLAYER, unit_type)
 	if res.ok:
 		var player: NationState = _state.get_nation(MatchState.NATION_PLAYER)
+		var unit_name: String = _rules.get_unit_name(unit_type)
 		_has_selection = true
 		_selected_coord = player.capital_coord
-		_feedback_message = "Recruited Soldier at Capital %s." % HexCoord.format_offset(player.capital_coord)
-		_board_view.add_floating_text(player.capital_coord, "+SOLDIER", Color(0.45, 0.80, 1.0))
+		_feedback_message = "Recruited %s at Capital %s." % [unit_name, HexCoord.format_offset(player.capital_coord)]
+		_board_view.add_floating_text(player.capital_coord, "+%s" % unit_name.to_upper(), Color(0.45, 0.80, 1.0))
 	else:
 		_feedback_message = res.reason
 	_recompute_unit_highlights()
@@ -281,6 +300,7 @@ func _on_end_turn_pressed() -> void:
 				pop_note = " | Population +%d!" % gained
 				var player: NationState = _state.get_nation(MatchState.NATION_PLAYER)
 				_board_view.add_floating_text(player.capital_coord, "POP +%d" % gained, Color(0.55, 0.96, 0.62))
+		_spawn_player_income_popups()
 		_feedback_message = "Round %d (+%d Prod, +%d Food%s)." % [
 			_state.round_number,
 			prod_inc,
@@ -290,6 +310,25 @@ func _on_end_turn_pressed() -> void:
 
 	_recompute_unit_highlights()
 	_sync_views()
+
+
+func _spawn_player_income_popups() -> void:
+	var player: NationState = _state.get_nation(MatchState.NATION_PLAYER)
+	if player != null:
+		_board_view.add_floating_text(
+			player.capital_coord,
+			"+%dP +%dF" % [tuning.capital_prod_per_turn, tuning.capital_food_per_turn],
+			Color(1.0, 0.90, 0.55),
+			-28.0
+		)
+	for coord: Vector2i in _state.tile_coords:
+		var tile: TileState = _state.tiles[coord] as TileState
+		if tile.owner_id != MatchState.NATION_PLAYER:
+			continue
+		if tile.building == TileState.Building.MINE:
+			_board_view.add_floating_text(coord, "+%d Prod" % tuning.mine_prod_per_turn, Color(1.0, 0.84, 0.36))
+		elif tile.building == TileState.Building.FARM:
+			_board_view.add_floating_text(coord, "+%d Food" % tuning.farm_food_per_turn, Color(0.54, 0.96, 0.58))
 
 
 func _on_restart_pressed() -> void:
