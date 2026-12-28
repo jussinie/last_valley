@@ -39,6 +39,27 @@ func hex_polygon(center: Vector2, radius_scale: float = 1.0) -> PackedVector2Arr
 	return pts
 
 
+func get_board_bounds(tile_coords: Array[Vector2i]) -> Rect2:
+	if tile_coords.is_empty():
+		return Rect2(origin, Vector2.ZERO)
+	var first: Vector2 = axial_to_pixel(tile_coords[0])
+	var min_x: float = first.x
+	var max_x: float = first.x
+	var min_y: float = first.y
+	var max_y: float = first.y
+	for coord: Vector2i in tile_coords:
+		var p: Vector2 = axial_to_pixel(coord)
+		min_x = minf(min_x, p.x)
+		max_x = maxf(max_x, p.x)
+		min_y = minf(min_y, p.y)
+		max_y = maxf(max_y, p.y)
+	var pad: float = hex_radius * 1.4
+	return Rect2(
+		Vector2(min_x - pad, min_y - pad),
+		Vector2((max_x - min_x) + pad * 2.0, (max_y - min_y) + pad * 2.0)
+	)
+
+
 func _axial_round(qf: float, rf: float) -> Vector2i:
 	var sf: float = -qf - rf
 	var rq: float = roundf(qf)

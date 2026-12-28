@@ -5,9 +5,14 @@ extends RefCounted
 ## both the human player and the rival AI. Pure RefCounted — no Node/UI/render calls.
 
 
-func create_match(map_def: MapDefinition, tuning: GameTuning) -> MatchState:
+func create_match(
+	map_def: MapDefinition,
+	tuning: GameTuning,
+	ai_difficulty: MatchState.AIDifficulty = MatchState.AIDifficulty.NORMAL
+) -> MatchState:
 	var state: MatchState = MatchState.new()
 	state.tuning = tuning
+	state.ai_difficulty = ai_difficulty
 	state.map_width = map_def.width
 	state.map_height = map_def.height
 	state.round_number = 1
@@ -65,12 +70,15 @@ func create_match(map_def: MapDefinition, tuning: GameTuning) -> MatchState:
 		tuning.starting_food,
 		tuning.starting_population
 	)
+	var rival_start_prod: int = tuning.starting_production
+	if ai_difficulty == MatchState.AIDifficulty.HELL:
+		rival_start_prod += tuning.hell_rival_starting_prod_bonus
 	state.nations[MatchState.NATION_RIVAL] = NationState.new(
 		MatchState.NATION_RIVAL,
 		"Rival",
 		true,
 		rival_capital,
-		tuning.starting_production,
+		rival_start_prod,
 		tuning.starting_food,
 		tuning.starting_population
 	)
@@ -81,20 +89,50 @@ func create_match(map_def: MapDefinition, tuning: GameTuning) -> MatchState:
 func get_economy_breakdown(state: MatchState, nation_id: int) -> Dictionary:
 	var mine_count: int = state.count_nation_mines(nation_id)
 	var farm_count: int = state.count_nation_farms(nation_id)
-	var prod_cap: int = state.tuning.capital_prod_per_turn
-	var prod_mines: int = mine_count * state.tuning.mine_prod_per_turn
-	var food_cap: int = state.tuning.capital_food_per_turn
-	var food_farms: int = farm_count * state.tuning.farm_food_per_turn
+	var prod_cap: int = state.get_capital_prod_per_turn(nation_id)
+	var prod_mines: int = state.get_mines_prod_per_turn(nation_id)
+	var prod_diff: int = state.get_difficulty_prod_bonus(nation_id)
+	var food_cap: int = state.get_capital_food_per_turn(nation_id)
+	var food_farms: int = state.get_farms_food_per_turn(nation_id)
 	return {
 		"prod_capital": prod_cap,
 		"prod_mines": prod_mines,
-		"prod_total": prod_cap + prod_mines,
+		"prod_difficulty_bonus": prod_diff,
+		"prod_total": prod_cap + prod_mines + prod_diff,
 		"food_capital": food_cap,
 		"food_farms": food_farms,
 		"food_total": food_cap + food_farms,
 		"mine_count": mine_count,
 		"farm_count": farm_count,
 	}
+
+
+func get_capital_upgrade_cost(state: MatchState, next_tier: int) -> int:
+	match next_tier:
+		2:
+			return state.tuning.capital_t2_cost_prod
+		3:
+			return state.tuning.capital_t3_cost_prod
+	return 0
+
+
+func get_capital_upgrade_req_pop(state: MatchState, next_tier: int) -> int:
+	match next_tier:
+		2:
+			return state.tuning.capital_t2_req_pop
+		3:
+			return state.tuning.capital_t3_req_pop
+	return 0
+
+
+func get_unit_required_capital_tier(state: MatchState, unit_type: UnitState.UnitType) -> int:
+	match unit_type:
+		UnitState.UnitType.ARCHER:
+			return state.tuning.archer_req_capital_tier
+		UnitState.UnitType.RAIDER:
+			return state.tuning.raider_req_capital_tier
+		_:
+			return 1
 
 
 func get_building_cost(state: MatchState, building_type: TileState.Building) -> int:
@@ -226,7 +264,6 @@ func execute_claim_tile(state: MatchState, nation_id: int, coord: Vector2i) -> A
 	var nation: NationState = state.get_nation(nation_id)
 	var tile: TileState = state.get_tile(coord)
 	nation.production -= state.tuning.claim_tile_cost_prod
-	nation.econ_actions_used += 1
 	tile.owner_id = nation_id
 
 	return ActionResult.succeed([{
@@ -282,9 +319,10 @@ func execute_build_improvement(
 	var cost: int = get_building_cost(state, building_type)
 	var nation: NationState = state.get_nation(nation_id)
 	var tile: TileState = state.get_tile(coord)
+	var build_turns: int = state.get_effective_build_turns(nation_id, building_type)
 	nation.production -= cost
-	nation.econ_actions_used += 1
 	tile.building = building_type
+	tile.construction_turns_remaining = build_turns
 
 	return ActionResult.succeed([{
 		"type": "build_improvement",
@@ -293,6 +331,7 @@ func execute_build_improvement(
 		"nation_id": nation_id,
 		"coord": coord,
 		"cost": cost,
+		"turns": build_turns,
 	}])
 
 
@@ -304,11 +343,75 @@ func execute_build_mine(state: MatchState, nation_id: int, coord: Vector2i) -> A
 	return execute_build_improvement(state, nation_id, coord, TileState.Building.MINE)
 
 
+func validate_upgrade_capital(state: MatchState, nation_id: int) -> ActionResult:
+	var turn_check: ActionResult = _validate_active_turn(state, nation_id)
+	if not turn_check.ok:
+		return turn_check
+
+	var nation: NationState = state.get_nation(nation_id)
+	if nation.capital_tier >= state.tuning.capital_max_tier:
+		return ActionResult.fail(
+			"Capital is already max tier (%s)." % state.get_capital_tier_name(nation.capital_tier)
+		)
+	if nation.is_capital_upgrading():
+		return ActionResult.fail(
+			"Capital upgrade already in progress (%d turns left)." % nation.capital_upgrade_turns_remaining
+		)
+
+	var next_tier: int = nation.capital_tier + 1
+	var req_pop: int = get_capital_upgrade_req_pop(state, next_tier)
+	if nation.population < req_pop:
+		return ActionResult.fail(
+			"Need Population %d for %s (have %d)." % [
+				req_pop,
+				state.get_capital_tier_name(next_tier),
+				nation.population,
+			]
+		)
+
+	var cost: int = get_capital_upgrade_cost(state, next_tier)
+	return _validate_econ_prereqs(state, nation_id, cost)
+
+
+func execute_upgrade_capital(state: MatchState, nation_id: int) -> ActionResult:
+	var check: ActionResult = validate_upgrade_capital(state, nation_id)
+	if not check.ok:
+		return check
+
+	var nation: NationState = state.get_nation(nation_id)
+	var next_tier: int = nation.capital_tier + 1
+	var cost: int = get_capital_upgrade_cost(state, next_tier)
+	var turns: int = maxi(state.tuning.capital_upgrade_turns, 1)
+	nation.production -= cost
+	nation.capital_upgrade_turns_remaining = turns
+
+	return ActionResult.succeed([{
+		"type": "upgrade_capital",
+		"nation_id": nation_id,
+		"target_tier": next_tier,
+		"tier_name": state.get_capital_tier_name(next_tier),
+		"coord": nation.capital_coord,
+		"cost": cost,
+		"turns": turns,
+	}])
+
+
 func validate_recruit_unit(
 	state: MatchState,
 	nation_id: int,
 	unit_type: UnitState.UnitType
 ) -> ActionResult:
+	var turn_check: ActionResult = _validate_active_turn(state, nation_id)
+	if not turn_check.ok:
+		return turn_check
+
+	var nation: NationState = state.get_nation(nation_id)
+	var req_tier: int = get_unit_required_capital_tier(state, unit_type)
+	if nation.capital_tier < req_tier:
+		return ActionResult.fail(
+			"Requires Capital Tier %d (%s)." % [req_tier, state.get_capital_tier_name(req_tier)]
+		)
+
 	var cost: int = get_unit_cost(state, unit_type)
 	var common: ActionResult = _validate_econ_prereqs(state, nation_id, cost)
 	if not common.ok:
@@ -318,10 +421,9 @@ func validate_recruit_unit(
 	var army_cap: int = state.get_army_capacity(nation_id)
 	if army_count >= army_cap:
 		return ActionResult.fail(
-			"Army capacity full (%d/%d). Grow Population with Food." % [army_count, army_cap]
+			"Army capacity full (%d/%d). Grow Population or upgrade Capital." % [army_count, army_cap]
 		)
 
-	var nation: NationState = state.get_nation(nation_id)
 	var capital_tile: TileState = state.get_tile(nation.capital_coord)
 	if capital_tile == null:
 		return ActionResult.fail("Capital tile not found.")
@@ -344,7 +446,6 @@ func execute_recruit_unit(
 	var nation: NationState = state.get_nation(nation_id)
 	var capital_tile: TileState = state.get_tile(nation.capital_coord)
 	nation.production -= cost
-	nation.econ_actions_used += 1
 
 	var unit: UnitState = UnitState.new(
 		state.next_unit_id,
@@ -643,6 +744,8 @@ func end_turn(state: MatchState) -> ActionResult:
 			"income": rival_turn["prod_income"] as int,
 			"food_income": rival_turn["food_income"] as int,
 			"pop_gained": rival_turn["pop_gained"] as int,
+			"completed_buildings": rival_turn["completed_buildings"],
+			"capital_completed_tier": rival_turn["capital_completed_tier"] as int,
 		})
 		return ActionResult.succeed(events)
 
@@ -667,12 +770,36 @@ func end_turn(state: MatchState) -> ActionResult:
 		"income": player_turn["prod_income"] as int,
 		"food_income": player_turn["food_income"] as int,
 		"pop_gained": player_turn["pop_gained"] as int,
+		"completed_buildings": player_turn["completed_buildings"],
+		"capital_completed_tier": player_turn["capital_completed_tier"] as int,
 	})
 	return ActionResult.succeed(events)
 
 
 func _begin_nation_turn(state: MatchState, nation_id: int, grant_income: bool) -> Dictionary:
 	var nation: NationState = state.get_nation(nation_id)
+	var completed_buildings: Array[Dictionary] = []
+	var capital_completed_tier: int = 0
+
+	# Advance construction timers before collecting income so newly finished
+	# buildings and Capital tiers come online immediately on completion turn.
+	if nation.capital_upgrade_turns_remaining > 0:
+		nation.capital_upgrade_turns_remaining -= 1
+		if nation.capital_upgrade_turns_remaining == 0 and nation.capital_tier < state.tuning.capital_max_tier:
+			nation.capital_tier += 1
+			capital_completed_tier = nation.capital_tier
+
+	for coord: Vector2i in state.tile_coords:
+		var tile: TileState = state.tiles[coord] as TileState
+		if tile.owner_id == nation_id and tile.is_under_construction():
+			tile.construction_turns_remaining -= 1
+			if tile.construction_turns_remaining == 0:
+				completed_buildings.append({
+					"coord": coord,
+					"building": tile.building,
+					"building_name": get_building_name(tile.building),
+				})
+
 	var prod_income: int = 0
 	var food_income: int = 0
 	var pop_gained: int = 0
@@ -686,7 +813,6 @@ func _begin_nation_turn(state: MatchState, nation_id: int, grant_income: bool) -
 			nation.food -= growth_threshold
 			nation.population += 1
 			pop_gained += 1
-	nation.econ_actions_used = 0
 
 	for unit: UnitState in state.get_nation_units(nation_id):
 		unit.has_acted = false
@@ -695,6 +821,8 @@ func _begin_nation_turn(state: MatchState, nation_id: int, grant_income: bool) -
 		"prod_income": prod_income,
 		"food_income": food_income,
 		"pop_gained": pop_gained,
+		"completed_buildings": completed_buildings,
+		"capital_completed_tier": capital_completed_tier,
 	}
 
 
@@ -737,8 +865,6 @@ func _validate_econ_prereqs(state: MatchState, nation_id: int, cost: int) -> Act
 		return turn_check
 
 	var nation: NationState = state.get_nation(nation_id)
-	if nation.econ_actions_used >= state.tuning.econ_actions_per_turn:
-		return ActionResult.fail("Economic action already used this turn.")
 	if nation.production < cost:
 		return ActionResult.fail("Need %d Production (have %d)." % [cost, nation.production])
 	return ActionResult.succeed()

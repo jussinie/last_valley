@@ -4,6 +4,6 @@
 
 [resource]
 script = ExtResource("1_mapdef")
-width = 7
-height = 7
-rows = PackedStringArray(". . H F . r .", ". F M . H R r", ". . F . . F .", "H M . L . M H", ". F . . F . .", "p P H . M F .", ". p . F H . .")
+width = 11
+height = 9
+rows = PackedStringArray(". . H F . . F H . . .", ". F . . H M . . r . .", ". . M . F . . . H R r", "H . . F H . M . F H .", ". F M . . L . . M F .", "H F . M . H F . . H .", "p P H . . . F . M . .", ". p . . M H . . F . .", ". . . H F . . F H . .")

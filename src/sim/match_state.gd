@@ -5,7 +5,14 @@ const NATION_NONE: int = 0
 const NATION_PLAYER: int = 1
 const NATION_RIVAL: int = 2
 
+enum AIDifficulty {
+	NORMAL,
+	DIFFICULT,
+	HELL,
+}
+
 var tuning: GameTuning = null
+var ai_difficulty: AIDifficulty = AIDifficulty.NORMAL
 var map_width: int = 0
 var map_height: int = 0
 var tiles: Dictionary = {} # Vector2i -> TileState
@@ -73,37 +80,193 @@ func get_nation_units(nation_id: int) -> Array[UnitState]:
 	return result
 
 
-func count_nation_buildings(nation_id: int, building_type: TileState.Building) -> int:
+func count_nation_buildings(nation_id: int, building_type: TileState.Building, include_under_construction: bool = false) -> int:
 	var count: int = 0
 	for coord: Vector2i in tile_coords:
 		var tile: TileState = tiles[coord] as TileState
 		if tile.owner_id == nation_id and tile.building == building_type:
-			count += 1
+			if include_under_construction or tile.is_building_active():
+				count += 1
 	return count
 
 
-func count_nation_mines(nation_id: int) -> int:
-	return count_nation_buildings(nation_id, TileState.Building.MINE)
+func count_nation_mines(nation_id: int, include_under_construction: bool = false) -> int:
+	return count_nation_buildings(nation_id, TileState.Building.MINE, include_under_construction)
 
 
-func count_nation_farms(nation_id: int) -> int:
-	return count_nation_buildings(nation_id, TileState.Building.FARM)
+func count_nation_farms(nation_id: int, include_under_construction: bool = false) -> int:
+	return count_nation_buildings(nation_id, TileState.Building.FARM, include_under_construction)
 
 
-func count_nation_watchtowers(nation_id: int) -> int:
-	return count_nation_buildings(nation_id, TileState.Building.WATCHTOWER)
+func count_nation_watchtowers(nation_id: int, include_under_construction: bool = false) -> int:
+	return count_nation_buildings(nation_id, TileState.Building.WATCHTOWER, include_under_construction)
+
+
+func get_capital_tier_name(tier: int) -> String:
+	match tier:
+		1:
+			return "Settlement"
+		2:
+			return "Keep"
+		3:
+			return "Citadel"
+	return "Tier %d" % tier
+
+
+func get_capital_prod_per_turn(nation_id: int) -> int:
+	if tuning == null:
+		return 0
+	var nation: NationState = get_nation(nation_id)
+	if nation == null:
+		return tuning.capital_prod_per_turn
+	match nation.capital_tier:
+		2:
+			return tuning.capital_t2_prod_per_turn
+		3:
+			return tuning.capital_t3_prod_per_turn
+		_:
+			return tuning.capital_prod_per_turn
+
+
+func get_capital_food_per_turn(nation_id: int) -> int:
+	if tuning == null:
+		return 0
+	var nation: NationState = get_nation(nation_id)
+	if nation == null:
+		return tuning.capital_food_per_turn
+	match nation.capital_tier:
+		2:
+			return tuning.capital_t2_food_per_turn
+		3:
+			return tuning.capital_t3_food_per_turn
+		_:
+			return tuning.capital_food_per_turn
+
+
+func get_effective_build_turns(nation_id: int, building_type: TileState.Building) -> int:
+	if tuning == null:
+		return 1
+	var base_turns: int = 1
+	match building_type:
+		TileState.Building.FARM:
+			base_turns = tuning.build_farm_turns
+		TileState.Building.MINE:
+			base_turns = tuning.build_mine_turns
+		TileState.Building.WATCHTOWER:
+			base_turns = tuning.build_watchtower_turns
+		_:
+			return 0
+	var nation: NationState = get_nation(nation_id)
+	if nation != null and nation.capital_tier >= 3:
+		base_turns = maxi(base_turns - tuning.capital_t3_build_time_reduction_turns, 1)
+	return maxi(base_turns, 1)
+
+
+func get_capital_army_cap_bonus(nation_id: int) -> int:
+	if tuning == null:
+		return 0
+	var nation: NationState = get_nation(nation_id)
+	if nation == null:
+		return 0
+	match nation.capital_tier:
+		2:
+			return tuning.capital_t2_army_cap_bonus
+		3:
+			return tuning.capital_t3_army_cap_bonus
+		_:
+			return 0
+
+
+func get_farm_yield_for_terrain(terrain: TileState.Terrain) -> int:
+	if tuning == null:
+		return 0
+	match terrain:
+		TileState.Terrain.PLAINS:
+			return tuning.farm_food_plains
+		TileState.Terrain.FOREST:
+			return tuning.farm_food_forest
+		TileState.Terrain.HILLS:
+			return tuning.farm_food_hills
+	return 0
+
+
+func get_mine_yield_for_terrain(terrain: TileState.Terrain) -> int:
+	if tuning == null:
+		return 0
+	match terrain:
+		TileState.Terrain.HILLS:
+			return tuning.mine_prod_hills
+		TileState.Terrain.PLAINS:
+			return tuning.mine_prod_plains
+		TileState.Terrain.FOREST:
+			return tuning.mine_prod_forest
+	return 0
+
+
+func get_building_yield_for_tile(tile: TileState, building_type: TileState.Building) -> int:
+	if tile == null or tuning == null:
+		return 0
+	match building_type:
+		TileState.Building.FARM:
+			return get_farm_yield_for_terrain(tile.terrain)
+		TileState.Building.MINE:
+			return get_mine_yield_for_terrain(tile.terrain)
+		TileState.Building.WATCHTOWER:
+			return tuning.watchtower_defense_bonus
+	return 0
+
+
+func get_mines_prod_per_turn(nation_id: int) -> int:
+	var total: int = 0
+	for coord: Vector2i in tile_coords:
+		var tile: TileState = tiles[coord] as TileState
+		if tile.owner_id == nation_id and tile.building == TileState.Building.MINE and tile.is_building_active():
+			total += get_mine_yield_for_terrain(tile.terrain)
+	return total
+
+
+func get_farms_food_per_turn(nation_id: int) -> int:
+	var total: int = 0
+	for coord: Vector2i in tile_coords:
+		var tile: TileState = tiles[coord] as TileState
+		if tile.owner_id == nation_id and tile.building == TileState.Building.FARM and tile.is_building_active():
+			total += get_farm_yield_for_terrain(tile.terrain)
+	return total
+
+
+static func get_difficulty_name(difficulty: AIDifficulty) -> String:
+	match difficulty:
+		AIDifficulty.NORMAL:
+			return "Normal"
+		AIDifficulty.DIFFICULT:
+			return "Difficult"
+		AIDifficulty.HELL:
+			return "Hell"
+	return "Normal"
+
+
+func get_difficulty_prod_bonus(nation_id: int) -> int:
+	if tuning == null:
+		return 0
+	if nation_id == NATION_RIVAL and ai_difficulty == AIDifficulty.HELL:
+		return tuning.hell_rival_prod_per_turn_bonus
+	return 0
 
 
 func get_income_per_turn(nation_id: int) -> int:
 	if tuning == null:
 		return 0
-	return tuning.capital_prod_per_turn + count_nation_mines(nation_id) * tuning.mine_prod_per_turn
+	return (
+		get_capital_prod_per_turn(nation_id)
+		+ get_mines_prod_per_turn(nation_id)
+		+ get_difficulty_prod_bonus(nation_id)
+	)
 
 
 func get_food_income_per_turn(nation_id: int) -> int:
 	if tuning == null:
 		return 0
-	return tuning.capital_food_per_turn + count_nation_farms(nation_id) * tuning.farm_food_per_turn
+	return get_capital_food_per_turn(nation_id) + get_farms_food_per_turn(nation_id)
 
 
 func get_army_count(nation_id: int) -> int:
@@ -124,7 +287,7 @@ func get_army_capacity(nation_id: int) -> int:
 	var nation: NationState = get_nation(nation_id)
 	if nation == null:
 		return 0
-	return nation.population * tuning.army_cap_per_population
+	return nation.population * tuning.army_cap_per_population + get_capital_army_cap_bonus(nation_id)
 
 
 func get_terrain_defense_bonus(terrain: TileState.Terrain) -> int:
@@ -145,7 +308,7 @@ func get_tile_defense_bonus(coord: Vector2i) -> int:
 	if tile == null or tuning == null:
 		return 0
 	var bonus: int = get_terrain_defense_bonus(tile.terrain)
-	if tile.building == TileState.Building.WATCHTOWER:
+	if tile.building == TileState.Building.WATCHTOWER and tile.is_building_active():
 		bonus += tuning.watchtower_defense_bonus
 	return bonus
 

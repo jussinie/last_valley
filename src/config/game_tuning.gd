@@ -15,7 +15,9 @@ extends Resource
 @export var recruit_soldier_cost_prod: int = 5
 @export var recruit_archer_cost_prod: int = 5
 @export var recruit_raider_cost_prod: int = 4
-@export var econ_actions_per_turn: int = 1
+@export var build_farm_turns: int = 2
+@export var build_mine_turns: int = 2
+@export var build_watchtower_turns: int = 1
 
 @export_group("Food & Population")
 @export var starting_food: int = 0
@@ -47,5 +49,34 @@ extends Resource
 @export var hills_defense_bonus: int = 2
 @export var watchtower_defense_bonus: int = 1
 
+@export_group("Terrain Yields")
+@export var farm_food_plains: int = 3
+@export var farm_food_forest: int = 1
+@export var farm_food_hills: int = 1
+@export var mine_prod_hills: int = 3
+@export var mine_prod_plains: int = 1
+@export var mine_prod_forest: int = 1
+
+@export_group("Capital Tiers")
+@export var capital_max_tier: int = 3
+@export var capital_upgrade_turns: int = 2
+@export var capital_t2_cost_prod: int = 8
+@export var capital_t2_req_pop: int = 3
+@export var capital_t2_prod_per_turn: int = 5
+@export var capital_t2_food_per_turn: int = 3
+@export var capital_t2_army_cap_bonus: int = 1
+@export var capital_t3_cost_prod: int = 12
+@export var capital_t3_req_pop: int = 5
+@export var capital_t3_prod_per_turn: int = 7
+@export var capital_t3_food_per_turn: int = 4
+@export var capital_t3_army_cap_bonus: int = 2
+@export var capital_t3_build_time_reduction_turns: int = 1
+@export var archer_req_capital_tier: int = 2
+@export var raider_req_capital_tier: int = 2
+
 @export_group("Victory")
 @export var landmark_hold_rounds: int = 5
+
+@export_group("AI Difficulty")
+@export var hell_rival_starting_prod_bonus: int = 3
+@export var hell_rival_prod_per_turn_bonus: int = 2
