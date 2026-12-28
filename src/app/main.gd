@@ -8,12 +8,14 @@ extends Node2D
 @export var map_definition: MapDefinition = preload("res://src/config/default_map.tres")
 
 const ACTION_LOCK_SECONDS: float = 0.18
+const DEFAULT_CAMERA_ZOOM: float = 0.90
 
 var _rules: MatchRules = MatchRules.new()
 var _rival_ai: RivalAI = RivalAI.new()
-var _layout: HexLayout = HexLayout.new(48.0, Vector2(180.0, 140.0))
+var _layout: HexLayout = HexLayout.new(48.0, Vector2(120.0, 110.0))
 var _state: MatchState = null
 
+var _camera: Camera2D
 var _board_view: HexBoardView
 var _board_input: BoardInput
 var _hud: MatchHUD
@@ -30,10 +32,18 @@ var _hover_combat_preview: Dictionary = {}
 
 var _input_locked: bool = false
 var _match_generation: int = 0
+var _ai_difficulty: MatchState.AIDifficulty = MatchState.AIDifficulty.NORMAL
+var _awaiting_difficulty_choice: bool = true
 var _feedback_message: String = ""
 
 
 func _ready() -> void:
+	_camera = Camera2D.new()
+	_camera.name = "BoardCamera"
+	_camera.enabled = true
+	_camera.zoom = Vector2(DEFAULT_CAMERA_ZOOM, DEFAULT_CAMERA_ZOOM)
+	add_child(_camera)
+
 	_board_view = HexBoardView.new()
 	_board_view.name = "HexBoardView"
 	_board_view.configure(_layout)
@@ -46,17 +56,25 @@ func _ready() -> void:
 	_board_input.hex_hovered.connect(_on_hex_hovered)
 	_board_input.hex_hover_cleared.connect(_on_hex_hover_cleared)
 	_board_input.deselect_requested.connect(_on_deselect_requested)
+	_board_input.focus_capital_requested.connect(_on_focus_capital_requested)
+	_board_input.focus_landmark_requested.connect(_on_focus_landmark_requested)
 
 	_hud = MatchHUD.new()
 	_hud.name = "MatchHUD"
 	add_child(_hud)
 	_hud.claim_pressed.connect(_on_claim_pressed)
 	_hud.build_improvement_pressed.connect(_on_build_improvement_pressed)
+	_hud.upgrade_capital_pressed.connect(_on_upgrade_capital_pressed)
 	_hud.recruit_unit_pressed.connect(_on_recruit_unit_pressed)
 	_hud.end_turn_pressed.connect(_on_end_turn_pressed)
 	_hud.restart_pressed.connect(_on_restart_pressed)
+	_hud.focus_capital_pressed.connect(_on_focus_capital_requested)
+	_hud.difficulty_selected.connect(_on_difficulty_selected)
 
 	_start_new_match()
+	_awaiting_difficulty_choice = true
+	_board_input.set_input_locked(true)
+	_hud.set_start_prompt_visible(true)
 
 
 func _start_new_match() -> void:
@@ -65,8 +83,12 @@ func _start_new_match() -> void:
 	_board_input.set_input_locked(false)
 	_board_view.clear_effects()
 
-	_state = _rules.create_match(map_definition, tuning)
-	_board_input.configure(_layout, _state)
+	_state = _rules.create_match(map_definition, tuning, _ai_difficulty)
+	var bounds: Rect2 = _layout.get_board_bounds(_state.tile_coords)
+	_board_input.configure(_layout, _state, _camera, bounds)
+	_camera.zoom = Vector2(DEFAULT_CAMERA_ZOOM, DEFAULT_CAMERA_ZOOM)
+	_focus_camera_on_home_valley()
+
 	_has_selection = false
 	_selected_coord = Vector2i.ZERO
 	_legal_moves.clear()
@@ -74,8 +96,43 @@ func _start_new_match() -> void:
 	_has_hover = false
 	_has_hover_attack = false
 	_hover_combat_preview = {}
-	_feedback_message = "Match started. Claim, build (Farm/Mine/Watchtower), or recruit Soldier/Archer/Raider!"
+	_feedback_message = "AI: %s | Farms thrive on Plains (+%dF), Mines on Hills (+%dP). Upgrade Capital for Archers & Raiders." % [
+		MatchState.get_difficulty_name(_ai_difficulty),
+		tuning.farm_food_plains,
+		tuning.mine_prod_hills,
+	]
 	_sync_views()
+
+
+func _focus_camera_on_home_valley() -> void:
+	if _camera == null or _state == null:
+		return
+	var player: NationState = _state.get_nation(MatchState.NATION_PLAYER)
+	if player == null:
+		return
+	var cap_pos: Vector2 = _layout.axial_to_pixel(player.capital_coord)
+	var lm_pos: Vector2 = _layout.axial_to_pixel(_state.landmark_coord)
+	# Frame the player's home valley + approach toward the landmark, offset for the right HUD.
+	var target: Vector2 = cap_pos.lerp(lm_pos, 0.35) + Vector2(140.0, 0.0)
+	_camera.position = target
+	_board_input.clamp_camera()
+
+
+func _on_focus_capital_requested() -> void:
+	if _camera == null or _state == null:
+		return
+	var player: NationState = _state.get_nation(MatchState.NATION_PLAYER)
+	if player == null:
+		return
+	_camera.position = _layout.axial_to_pixel(player.capital_coord) + Vector2(140.0, 0.0)
+	_board_input.clamp_camera()
+
+
+func _on_focus_landmark_requested() -> void:
+	if _camera == null or _state == null or not _state.has_landmark:
+		return
+	_camera.position = _layout.axial_to_pixel(_state.landmark_coord) + Vector2(140.0, 0.0)
+	_board_input.clamp_camera()
 
 
 func _on_hex_hovered(coord: Vector2i) -> void:
@@ -233,24 +290,45 @@ func _on_build_improvement_pressed(building_type: TileState.Building) -> void:
 		_selected_coord,
 		building_type
 	)
-	if res.ok:
+	if res.ok and not res.events.is_empty():
+		var ev: Dictionary = res.events[0]
+		var turns: int = ev["turns"] as int
+		var tile: TileState = _state.get_tile(_selected_coord)
 		var label: String = _rules.get_building_name(building_type)
 		var effect: String = ""
 		match building_type:
 			TileState.Building.FARM:
-				effect = "+%d Food/turn" % tuning.farm_food_per_turn
+				effect = "+%d Food/turn" % _state.get_farm_yield_for_terrain(tile.terrain)
 			TileState.Building.MINE:
-				effect = "+%d Prod/turn" % tuning.mine_prod_per_turn
+				effect = "+%d Prod/turn" % _state.get_mine_yield_for_terrain(tile.terrain)
 			TileState.Building.WATCHTOWER:
 				effect = "+%d Def" % tuning.watchtower_defense_bonus
 			_:
 				pass
-		_feedback_message = "Built %s at %s (%s)." % [
+		_feedback_message = "Started %s at %s (%dT -> %s)." % [
 			label,
 			HexCoord.format_offset(_selected_coord),
+			turns,
 			effect,
 		]
-		_board_view.add_floating_text(_selected_coord, label.to_upper(), Color(0.88, 0.94, 0.65))
+		_board_view.add_floating_text(_selected_coord, "BLD %dT" % turns, Color(1.0, 0.86, 0.45))
+	else:
+		_feedback_message = res.reason
+	_sync_views()
+
+
+func _on_upgrade_capital_pressed() -> void:
+	if _input_locked:
+		return
+	var res: ActionResult = _rules.execute_upgrade_capital(_state, MatchState.NATION_PLAYER)
+	if res.ok and not res.events.is_empty():
+		var ev: Dictionary = res.events[0]
+		var target_tier: int = ev["target_tier"] as int
+		var tier_name: String = ev["tier_name"] as String
+		var turns: int = ev["turns"] as int
+		var cap_coord: Vector2i = ev["coord"] as Vector2i
+		_feedback_message = "Started Capital upgrade -> Tier %d %s (%d turns)." % [target_tier, tier_name, turns]
+		_board_view.add_floating_text(cap_coord, "UPG %dT" % turns, Color(1.0, 0.86, 0.42), -24.0)
 	else:
 		_feedback_message = res.reason
 	_sync_views()
@@ -282,6 +360,11 @@ func _on_end_turn_pressed() -> void:
 		_feedback_message = to_rival.reason
 		_sync_views()
 		return
+	for r_ev: Dictionary in to_rival.events:
+		if r_ev.get("type", "") == "turn_started":
+			for h_var: Variant in (r_ev.get("healed_units", []) as Array):
+				var h_ev: Dictionary = h_var as Dictionary
+				_board_view.add_floating_text(h_ev["coord"] as Vector2i, "+%d HP" % (h_ev["amount"] as int), Color(0.45, 0.96, 0.56))
 
 	var _rival_log: Array[String] = _rival_ai.execute_turn(_state, _rules)
 
@@ -293,19 +376,38 @@ func _on_end_turn_pressed() -> void:
 	else:
 		var prod_inc: int = _state.get_income_per_turn(MatchState.NATION_PLAYER)
 		var food_inc: int = _state.get_food_income_per_turn(MatchState.NATION_PLAYER)
-		var pop_note: String = ""
+		var notes: Array[String] = []
+		var player: NationState = _state.get_nation(MatchState.NATION_PLAYER)
 		for ev: Dictionary in to_next_round.events:
-			if ev.get("type", "") == "turn_started" and (ev.get("pop_gained", 0) as int) > 0:
+			if ev.get("type", "") != "turn_started":
+				continue
+			if (ev.get("pop_gained", 0) as int) > 0:
 				var gained: int = ev["pop_gained"] as int
-				pop_note = " | Population +%d!" % gained
-				var player: NationState = _state.get_nation(MatchState.NATION_PLAYER)
+				notes.append("Pop +%d!" % gained)
 				_board_view.add_floating_text(player.capital_coord, "POP +%d" % gained, Color(0.55, 0.96, 0.62))
+			var cap_done: int = ev.get("capital_completed_tier", 0) as int
+			if cap_done > 0:
+				var t_name: String = _state.get_capital_tier_name(cap_done)
+				notes.append("Capital -> T%d %s!" % [cap_done, t_name])
+				_board_view.add_floating_text(player.capital_coord, "T%d %s!" % [cap_done, t_name.to_upper()], Color(1.0, 0.90, 0.40), -36.0)
+			var done_blds: Array = ev.get("completed_buildings", []) as Array
+			for b_var: Variant in done_blds:
+				var b_ev: Dictionary = b_var as Dictionary
+				var b_coord: Vector2i = b_ev["coord"] as Vector2i
+				var b_name: String = b_ev["building_name"] as String
+				notes.append("%s online!" % b_name)
+				_board_view.add_floating_text(b_coord, "%s ONLINE!" % b_name.to_upper(), Color(0.88, 0.98, 0.62), -28.0)
+			var healed_list: Array = ev.get("healed_units", []) as Array
+			for h_var: Variant in healed_list:
+				var h_ev: Dictionary = h_var as Dictionary
+				_board_view.add_floating_text(h_ev["coord"] as Vector2i, "+%d HP" % (h_ev["amount"] as int), Color(0.45, 0.96, 0.56))
 		_spawn_player_income_popups()
+		var extra_note: String = (" | " + ", ".join(notes)) if not notes.is_empty() else ""
 		_feedback_message = "Round %d (+%d Prod, +%d Food%s)." % [
 			_state.round_number,
 			prod_inc,
 			food_inc,
-			pop_note,
+			extra_note,
 		]
 
 	_recompute_unit_highlights()
@@ -315,9 +417,11 @@ func _on_end_turn_pressed() -> void:
 func _spawn_player_income_popups() -> void:
 	var player: NationState = _state.get_nation(MatchState.NATION_PLAYER)
 	if player != null:
+		var cap_p: int = _state.get_capital_prod_per_turn(MatchState.NATION_PLAYER)
+		var cap_f: int = _state.get_capital_food_per_turn(MatchState.NATION_PLAYER)
 		_board_view.add_floating_text(
 			player.capital_coord,
-			"+%dP +%dF" % [tuning.capital_prod_per_turn, tuning.capital_food_per_turn],
+			"+%dP +%dF" % [cap_p, cap_f],
 			Color(1.0, 0.90, 0.55),
 			-28.0
 		)
@@ -325,14 +429,29 @@ func _spawn_player_income_popups() -> void:
 		var tile: TileState = _state.tiles[coord] as TileState
 		if tile.owner_id != MatchState.NATION_PLAYER:
 			continue
-		if tile.building == TileState.Building.MINE:
-			_board_view.add_floating_text(coord, "+%d Prod" % tuning.mine_prod_per_turn, Color(1.0, 0.84, 0.36))
-		elif tile.building == TileState.Building.FARM:
-			_board_view.add_floating_text(coord, "+%d Food" % tuning.farm_food_per_turn, Color(0.54, 0.96, 0.58))
+		if tile.building == TileState.Building.MINE and tile.is_building_active():
+			var mine_p: int = _state.get_mine_yield_for_terrain(tile.terrain)
+			_board_view.add_floating_text(coord, "+%d Prod" % mine_p, Color(1.0, 0.84, 0.36))
+		elif tile.building == TileState.Building.FARM and tile.is_building_active():
+			var farm_f: int = _state.get_farm_yield_for_terrain(tile.terrain)
+			_board_view.add_floating_text(coord, "+%d Food" % farm_f, Color(0.54, 0.96, 0.58))
 
 
 func _on_restart_pressed() -> void:
 	_start_new_match()
+
+
+func _on_difficulty_selected(difficulty: MatchState.AIDifficulty, restart_immediately: bool) -> void:
+	_ai_difficulty = difficulty
+	if _awaiting_difficulty_choice:
+		_awaiting_difficulty_choice = false
+		_hud.set_start_prompt_visible(false)
+		_start_new_match()
+		return
+	if restart_immediately:
+		_start_new_match()
+		_feedback_message = "Started new match — AI Difficulty: %s." % MatchState.get_difficulty_name(_ai_difficulty)
+		_sync_views()
 
 
 func _lock_input_briefly() -> void:

@@ -127,8 +127,7 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	var vp_size: Vector2 = get_viewport_rect().size
-	draw_rect(Rect2(Vector2.ZERO, vp_size), COLOR_BG, true)
+	draw_rect(Rect2(Vector2(-2400.0, -2400.0), Vector2(6400.0, 6400.0)), COLOR_BG, true)
 
 	if state == null or layout == null:
 		return
@@ -246,11 +245,11 @@ func _draw_tile(tile: TileState, center: Vector2, font: Font) -> void:
 	# Building & resource visuals
 	match tile.building:
 		TileState.Building.FARM:
-			_draw_farm_visual(center, font)
+			_draw_farm_visual(tile, center, font)
 		TileState.Building.MINE:
-			_draw_mine_visual(center, font)
+			_draw_mine_visual(tile, center, font)
 		TileState.Building.WATCHTOWER:
-			_draw_watchtower_visual(center, font)
+			_draw_watchtower_visual(tile, center, font)
 		_:
 			pass
 
@@ -346,44 +345,101 @@ func _draw_landmark_icon(center: Vector2, font: Font) -> void:
 
 func _draw_capital_icon(center: Vector2, owner_id: int, font: Font) -> void:
 	var accent: Color = COLOR_BORDER_PLAYER if owner_id == MatchState.NATION_PLAYER else COLOR_BORDER_RIVAL
-	var crown: PackedVector2Array = PackedVector2Array([
-		center + Vector2(-14.0, 8.0),
-		center + Vector2(-14.0, -6.0),
-		center + Vector2(-6.0, 1.0),
-		center + Vector2(0.0, -10.0),
-		center + Vector2(6.0, 1.0),
-		center + Vector2(14.0, -6.0),
-		center + Vector2(14.0, 8.0),
+	var nation: NationState = state.get_nation(owner_id)
+	var tier: int = nation.capital_tier if nation != null else 1
+
+	# Tier 3 Citadel golden aura ring
+	if tier >= 3:
+		var citadel_ring: PackedVector2Array = _closed_poly(layout.hex_polygon(center, 0.78))
+		draw_polyline(citadel_ring, Color(1.0, 0.86, 0.36, 0.85), 2.5, true)
+	elif tier == 2:
+		var keep_ring: PackedVector2Array = _closed_poly(layout.hex_polygon(center, 0.76))
+		draw_polyline(keep_ring, accent.lightened(0.35), 2.0, true)
+
+	if tier == 1:
+		# Tier 1 Settlement: modest hall + banner
+		var hall: PackedVector2Array = PackedVector2Array([
+			center + Vector2(-11.0, 8.0),
+			center + Vector2(-11.0, -2.0),
+			center + Vector2(0.0, -10.0),
+			center + Vector2(11.0, -2.0),
+			center + Vector2(11.0, 8.0),
+		])
+		draw_colored_polygon(hall, accent.lightened(0.22))
+	elif tier == 2:
+		# Tier 2 Keep: fortified stone battlements
+		draw_rect(Rect2(center + Vector2(-13.0, -4.0), Vector2(26.0, 12.0)), accent.lightened(0.22), true)
+		draw_rect(Rect2(center + Vector2(-13.0, -10.0), Vector2(6.0, 6.0)), accent.lightened(0.32), true)
+		draw_rect(Rect2(center + Vector2(-3.0, -12.0), Vector2(6.0, 8.0)), accent.lightened(0.38), true)
+		draw_rect(Rect2(center + Vector2(7.0, -10.0), Vector2(6.0, 6.0)), accent.lightened(0.32), true)
+	else:
+		# Tier 3 Citadel: grand crowned fortress with golden trim
+		var citadel: PackedVector2Array = PackedVector2Array([
+			center + Vector2(-16.0, 9.0),
+			center + Vector2(-16.0, -6.0),
+			center + Vector2(-8.0, 0.0),
+			center + Vector2(0.0, -14.0),
+			center + Vector2(8.0, 0.0),
+			center + Vector2(16.0, -6.0),
+			center + Vector2(16.0, 9.0),
+		])
+		draw_colored_polygon(citadel, accent.lightened(0.28))
+		draw_polyline(_closed_poly(citadel), Color(1.0, 0.88, 0.42), 1.8, true)
+
+	var tier_tag: String = "T%d %s" % [tier, state.get_capital_tier_name(tier).to_upper()]
+	_draw_centered_text(font, center + Vector2(0.0, 24.0), tier_tag, 8, Color(0.96, 0.98, 1.0))
+
+	if nation != null and nation.is_capital_upgrading():
+		var upg_ring: PackedVector2Array = _closed_poly(layout.hex_polygon(center, 0.82))
+		draw_polyline(upg_ring, Color(1.0, 0.78, 0.25, 0.90), 2.2, true)
+		var upg_rect: Rect2 = Rect2(center + Vector2(-24.0, -31.0), Vector2(48.0, 14.0))
+		draw_rect(upg_rect, Color(0.14, 0.12, 0.08, 0.94), true)
+		draw_rect(upg_rect, Color(1.0, 0.78, 0.25), false, 1.4)
+		_draw_centered_text(
+			font,
+			center + Vector2(0.0, -21.0),
+			"UPG %dT" % nation.capital_upgrade_turns_remaining,
+			9,
+			Color(1.0, 0.90, 0.45)
+		)
+
+
+func _draw_farm_visual(tile: TileState, center: Vector2, font: Font) -> void:
+	var building_alpha: float = 0.42 if tile.is_under_construction() else 0.94
+	var base: Vector2 = center + Vector2(0.0, -2.0)
+	var red: Color = Color(0.90, 0.24, 0.24, building_alpha)
+	var shine: Color = Color(1.0, 0.70, 0.66, building_alpha * 0.85)
+	var stem: Color = Color(0.56, 0.36, 0.20, building_alpha)
+	var leaf_col: Color = Color(0.38, 0.88, 0.42, building_alpha)
+	draw_circle(base + Vector2(-3.5, 1.5), 6.8, red)
+	draw_circle(base + Vector2(3.5, 1.5), 6.8, red)
+	draw_circle(base + Vector2(0.0, 4.2), 5.6, red)
+	draw_circle(base + Vector2(-4.8, -1.0), 2.0, shine)
+	draw_line(base + Vector2(0.0, -4.2), base + Vector2(1.2, -10.5), stem, 2.4, true)
+	var leaf: PackedVector2Array = PackedVector2Array([
+		base + Vector2(1.2, -8.5),
+		base + Vector2(8.0, -10.8),
+		base + Vector2(9.2, -6.4),
+		base + Vector2(3.4, -5.2),
 	])
-	draw_colored_polygon(crown, accent.lightened(0.25))
-	_draw_centered_text(font, center + Vector2(0.0, 24.0), "CAPITAL", 9, Color(0.95, 0.97, 1.0))
+	draw_colored_polygon(leaf, leaf_col)
+
+	if tile.is_under_construction():
+		_draw_construction_pill(center, font, tile.construction_turns_remaining)
+	else:
+		var yield_val: int = state.get_farm_yield_for_terrain(tile.terrain)
+		_draw_resource_pill(
+			center,
+			font,
+			"+%d" % yield_val,
+			Color(0.38, 0.84, 0.44),
+			Color(0.68, 0.98, 0.68),
+			"food"
+		)
 
 
-func _draw_farm_visual(center: Vector2, font: Font) -> void:
-	# Golden wheat stalks icon in upper-center of hex
-	var stalk_base: Vector2 = center + Vector2(0.0, 2.0)
-	var stalk_col: Color = Color(0.88, 0.82, 0.32, 0.92)
-	var leaf_col: Color = Color(0.42, 0.86, 0.44, 0.92)
-	draw_line(stalk_base + Vector2(-7.0, 4.0), stalk_base + Vector2(-10.0, -10.0), stalk_col, 2.0, true)
-	draw_line(stalk_base + Vector2(0.0, 4.0), stalk_base + Vector2(0.0, -13.0), stalk_col, 2.2, true)
-	draw_line(stalk_base + Vector2(7.0, 4.0), stalk_base + Vector2(10.0, -10.0), stalk_col, 2.0, true)
-	draw_circle(stalk_base + Vector2(-10.0, -11.0), 2.5, stalk_col)
-	draw_circle(stalk_base + Vector2(0.0, -14.0), 2.8, stalk_col)
-	draw_circle(stalk_base + Vector2(10.0, -11.0), 2.5, stalk_col)
-	draw_line(stalk_base + Vector2(-8.0, 3.0), stalk_base + Vector2(8.0, 3.0), leaf_col, 2.2, true)
-
-	_draw_resource_pill(
-		center,
-		font,
-		"+%d" % state.tuning.farm_food_per_turn,
-		Color(0.38, 0.84, 0.44),
-		Color(0.68, 0.98, 0.68),
-		"food"
-	)
-
-
-func _draw_mine_visual(center: Vector2, font: Font) -> void:
-	# Amber ore crystal cluster in upper-center of hex
+func _draw_mine_visual(tile: TileState, center: Vector2, font: Font) -> void:
+	var building_alpha: float = 0.42 if tile.is_under_construction() else 0.94
 	var base: Vector2 = center + Vector2(0.0, 2.0)
 	var crystal_main: PackedVector2Array = PackedVector2Array([
 		base + Vector2(0.0, -14.0),
@@ -398,39 +454,56 @@ func _draw_mine_visual(center: Vector2, font: Font) -> void:
 		base + Vector2(9.0, 4.0),
 		base + Vector2(4.0, 1.0),
 	])
-	draw_colored_polygon(crystal_main, Color(0.95, 0.72, 0.24, 0.94))
-	draw_colored_polygon(crystal_side, Color(0.84, 0.56, 0.16, 0.92))
-	draw_line(base + Vector2(0.0, -12.0), base + Vector2(-2.0, 1.0), Color(1.0, 0.92, 0.62, 0.85), 1.6, true)
+	draw_colored_polygon(crystal_main, Color(0.95, 0.72, 0.24, building_alpha))
+	draw_colored_polygon(crystal_side, Color(0.84, 0.56, 0.16, building_alpha))
+	draw_line(base + Vector2(0.0, -12.0), base + Vector2(-2.0, 1.0), Color(1.0, 0.92, 0.62, building_alpha * 0.9), 1.6, true)
 
-	_draw_resource_pill(
-		center,
-		font,
-		"+%d" % state.tuning.mine_prod_per_turn,
-		Color(0.94, 0.72, 0.28),
-		Color(1.0, 0.88, 0.48),
-		"prod"
-	)
+	if tile.is_under_construction():
+		_draw_construction_pill(center, font, tile.construction_turns_remaining)
+	else:
+		var yield_val: int = state.get_mine_yield_for_terrain(tile.terrain)
+		_draw_resource_pill(
+			center,
+			font,
+			"+%d" % yield_val,
+			Color(0.94, 0.72, 0.28),
+			Color(1.0, 0.88, 0.48),
+			"prod"
+		)
 
 
-func _draw_watchtower_visual(center: Vector2, font: Font) -> void:
-	# Stone battlement turret in upper-center of hex
+func _draw_watchtower_visual(tile: TileState, center: Vector2, font: Font) -> void:
+	var building_alpha: float = 0.42 if tile.is_under_construction() else 0.92
 	var base: Vector2 = center + Vector2(0.0, 2.0)
-	var body_col: Color = Color(0.72, 0.82, 0.92, 0.92)
-	var dark_col: Color = Color(0.28, 0.36, 0.46, 0.92)
+	var body_col: Color = Color(0.72, 0.82, 0.92, building_alpha)
+	var dark_col: Color = Color(0.28, 0.36, 0.46, building_alpha)
 	draw_rect(Rect2(base + Vector2(-7.0, -8.0), Vector2(14.0, 12.0)), body_col, true)
 	draw_rect(Rect2(base + Vector2(-9.0, -13.0), Vector2(4.0, 5.0)), body_col, true)
 	draw_rect(Rect2(base + Vector2(-2.0, -13.0), Vector2(4.0, 5.0)), body_col, true)
 	draw_rect(Rect2(base + Vector2(5.0, -13.0), Vector2(4.0, 5.0)), body_col, true)
 	draw_rect(Rect2(base + Vector2(-2.0, -3.0), Vector2(4.0, 7.0)), dark_col, true)
 
-	_draw_resource_pill(
-		center,
-		font,
-		"+%d" % state.tuning.watchtower_defense_bonus,
-		Color(0.54, 0.78, 0.98),
-		Color(0.84, 0.94, 1.0),
-		"def"
-	)
+	if tile.is_under_construction():
+		_draw_construction_pill(center, font, tile.construction_turns_remaining)
+	else:
+		_draw_resource_pill(
+			center,
+			font,
+			"+%d" % state.tuning.watchtower_defense_bonus,
+			Color(0.54, 0.78, 0.98),
+			Color(0.84, 0.94, 1.0),
+			"def"
+		)
+
+
+func _draw_construction_pill(center: Vector2, font: Font, turns_left: int) -> void:
+	# Amber scaffold bars behind pill
+	draw_line(center + Vector2(-14.0, -10.0), center + Vector2(14.0, 6.0), Color(0.95, 0.72, 0.28, 0.55), 1.6, true)
+	draw_line(center + Vector2(14.0, -10.0), center + Vector2(-14.0, 6.0), Color(0.95, 0.72, 0.28, 0.55), 1.6, true)
+	var badge_rect: Rect2 = Rect2(center + Vector2(-25.0, 10.0), Vector2(50.0, 16.0))
+	draw_rect(badge_rect, Color(0.16, 0.13, 0.08, 0.94), true)
+	draw_rect(badge_rect, Color(0.96, 0.74, 0.26), false, 1.6)
+	_draw_centered_text(font, center + Vector2(0.0, 22.0), "BLD %dT" % turns_left, 9, Color(1.0, 0.88, 0.48))
 
 
 func _draw_resource_pill(
@@ -487,76 +560,121 @@ func _draw_unit(unit: UnitState, center: Vector2, font: Font) -> void:
 	else:
 		fill = COLOR_UNIT_RIVAL_EXHAUSTED if unit.has_acted else COLOR_UNIT_RIVAL
 
-	var token_center: Vector2 = center + Vector2(0.0, -4.0)
-	var ring_color: Color = Color(0.95, 0.98, 1.0) if not unit.has_acted else Color(0.55, 0.58, 0.62)
-	var dark_backing: Color = Color(0.08, 0.10, 0.14, 0.92)
+	var token_center: Vector2 = center + Vector2(0.0, -6.0)
+	var dark_backing: Color = Color(0.06, 0.08, 0.12, 0.95)
+	var icon_col: Color = Color(0.96, 0.98, 1.0) if not unit.has_acted else Color(0.68, 0.72, 0.76)
 
 	match unit.unit_type:
 		UnitState.UnitType.SOLDIER:
-			var radius: float = 17.0
-			draw_circle(token_center, radius + 2.0, dark_backing)
-			draw_circle(token_center, radius, fill)
-			draw_arc(token_center, radius, 0.0, TAU, 24, ring_color, 2.0, true)
+			# Heavy Kite-Shield silhouette with steel/white trim + Sword-over-Shield emblem
+			var trim: Color = Color(0.92, 0.95, 1.0) if not unit.has_acted else Color(0.55, 0.58, 0.64)
+			var outer_s: PackedVector2Array = PackedVector2Array([
+				token_center + Vector2(-17.0, -16.0),
+				token_center + Vector2(17.0, -16.0),
+				token_center + Vector2(17.0, 1.0),
+				token_center + Vector2(0.0, 19.0),
+				token_center + Vector2(-17.0, 1.0),
+			])
+			var inner_s: PackedVector2Array = PackedVector2Array([
+				token_center + Vector2(-14.5, -13.5),
+				token_center + Vector2(14.5, -13.5),
+				token_center + Vector2(14.5, 0.0),
+				token_center + Vector2(0.0, 16.0),
+				token_center + Vector2(-14.5, 0.0),
+			])
+			draw_colored_polygon(outer_s, dark_backing)
+			draw_colored_polygon(inner_s, fill)
+			draw_polyline(_closed_poly(inner_s), trim, 2.4, true)
+
+			# Bold upright broadsword emblem
+			draw_line(token_center + Vector2(0.0, -10.0), token_center + Vector2(0.0, 9.0), icon_col, 3.0, true)
+			draw_line(token_center + Vector2(-6.5, 2.5), token_center + Vector2(6.5, 2.5), icon_col, 2.6, true)
+			draw_circle(token_center + Vector2(0.0, 10.0), 2.2, icon_col)
+
 		UnitState.UnitType.ARCHER:
-			# Tall diamond silhouette for ranged Archer
+			# Tall pointed diamond silhouette with bright gold trim + Curved Bow & Arrow emblem
+			var trim: Color = Color(1.0, 0.86, 0.34) if not unit.has_acted else Color(0.62, 0.54, 0.32)
 			var outer_d: PackedVector2Array = PackedVector2Array([
-				token_center + Vector2(0.0, -20.0),
-				token_center + Vector2(18.0, 0.0),
-				token_center + Vector2(0.0, 20.0),
-				token_center + Vector2(-18.0, 0.0),
+				token_center + Vector2(0.0, -21.0),
+				token_center + Vector2(19.0, 0.0),
+				token_center + Vector2(0.0, 21.0),
+				token_center + Vector2(-19.0, 0.0),
 			])
 			var inner_d: PackedVector2Array = PackedVector2Array([
-				token_center + Vector2(0.0, -18.0),
-				token_center + Vector2(16.0, 0.0),
-				token_center + Vector2(0.0, 18.0),
-				token_center + Vector2(-16.0, 0.0),
+				token_center + Vector2(0.0, -18.5),
+				token_center + Vector2(16.5, 0.0),
+				token_center + Vector2(0.0, 18.5),
+				token_center + Vector2(-16.5, 0.0),
 			])
 			draw_colored_polygon(outer_d, dark_backing)
 			draw_colored_polygon(inner_d, fill)
-			draw_polyline(_closed_poly(inner_d), ring_color, 2.0, true)
+			draw_polyline(_closed_poly(inner_d), trim, 2.4, true)
+
+			# Bold curved bow + bowstring + drawn arrow
+			draw_arc(token_center + Vector2(-2.0, 0.0), 9.5, -PI * 0.42, PI * 0.42, 14, trim, 2.6, true)
+			draw_line(token_center + Vector2(0.5, -9.0), token_center + Vector2(0.5, 9.0), Color(0.90, 0.94, 1.0, 0.85), 1.4, true)
+			draw_line(token_center + Vector2(-8.0, 0.0), token_center + Vector2(11.0, 0.0), icon_col, 2.2, true)
+			var arrowhead: PackedVector2Array = PackedVector2Array([
+				token_center + Vector2(12.5, 0.0),
+				token_center + Vector2(7.0, -3.5),
+				token_center + Vector2(7.0, 3.5),
+			])
+			draw_colored_polygon(arrowhead, icon_col)
+
 		UnitState.UnitType.RAIDER:
-			# Swift angular hex-banner silhouette for 2-move Raider
+			# Swift forward-swept arrowhead silhouette with bright cyan/amber trim + Double-Chevron speed emblem
+			var trim: Color = Color(0.42, 0.96, 0.86) if not unit.has_acted else Color(0.35, 0.56, 0.54)
 			var outer_r: PackedVector2Array = PackedVector2Array([
-				token_center + Vector2(-16.0, -14.0),
-				token_center + Vector2(6.0, -17.0),
-				token_center + Vector2(20.0, 0.0),
-				token_center + Vector2(6.0, 17.0),
-				token_center + Vector2(-16.0, 14.0),
-				token_center + Vector2(-11.0, 0.0),
+				token_center + Vector2(-18.0, -14.0),
+				token_center + Vector2(5.0, -17.0),
+				token_center + Vector2(21.0, 0.0),
+				token_center + Vector2(5.0, 17.0),
+				token_center + Vector2(-18.0, 14.0),
+				token_center + Vector2(-10.0, 0.0),
 			])
 			var inner_r: PackedVector2Array = PackedVector2Array([
-				token_center + Vector2(-14.0, -12.0),
-				token_center + Vector2(5.0, -15.0),
+				token_center + Vector2(-15.0, -11.5),
+				token_center + Vector2(4.0, -14.5),
 				token_center + Vector2(18.0, 0.0),
-				token_center + Vector2(5.0, 15.0),
-				token_center + Vector2(-14.0, 12.0),
-				token_center + Vector2(-9.0, 0.0),
+				token_center + Vector2(4.0, 14.5),
+				token_center + Vector2(-15.0, 11.5),
+				token_center + Vector2(-8.0, 0.0),
 			])
 			draw_colored_polygon(outer_r, dark_backing)
 			draw_colored_polygon(inner_r, fill)
-			draw_polyline(_closed_poly(inner_r), ring_color, 2.0, true)
+			draw_polyline(_closed_poly(inner_r), trim, 2.4, true)
 
-	# HP text inside token
-	var hp_text: String = "%d" % unit.hp
-	_draw_centered_text(font, token_center + Vector2(0.0, 5.0), hp_text, 14, Color.WHITE)
+			# Bold double speed chevrons (>>), immediately signaling 2-hex movement
+			var chev1: PackedVector2Array = PackedVector2Array([
+				token_center + Vector2(-6.0, -7.5),
+				token_center + Vector2(1.5, 0.0),
+				token_center + Vector2(-6.0, 7.5),
+			])
+			var chev2: PackedVector2Array = PackedVector2Array([
+				token_center + Vector2(2.0, -7.5),
+				token_center + Vector2(9.5, 0.0),
+				token_center + Vector2(2.0, 7.5),
+			])
+			draw_polyline(chev1, icon_col, 2.8, true)
+			draw_polyline(chev2, trim, 2.8, true)
 
-	# Small role badge (S / A / R) on top-right of unit token
-	var badge_pos: Vector2 = token_center + Vector2(13.0, -12.0)
-	draw_circle(badge_pos, 7.0, dark_backing)
-	draw_arc(badge_pos, 7.0, 0.0, TAU, 16, ring_color, 1.2, true)
-	_draw_centered_text(font, badge_pos + Vector2(0.0, 3.5), unit.unit_type_short(), 9, Color(1.0, 0.96, 0.80))
-
-	# Mini HP bar below token
-	var bar_w: float = 34.0
-	var bar_h: float = 5.0
-	var bar_pos: Vector2 = Vector2(center.x - bar_w * 0.5, center.y + 15.0)
+	# Compact HP bar + numeric HP pill at bottom of unit (keeps center class emblem unobstructed)
 	var hp_ratio: float = clampf(float(unit.hp) / float(maxi(unit.max_hp, 1)), 0.0, 1.0)
-	draw_rect(Rect2(bar_pos, Vector2(bar_w, bar_h)), Color(0.10, 0.12, 0.15), true)
-	draw_rect(Rect2(bar_pos, Vector2(bar_w * hp_ratio, bar_h)), Color(0.32, 0.90, 0.42), true)
+	var pill_rect: Rect2 = Rect2(center + Vector2(-20.0, 13.0), Vector2(40.0, 13.0))
+	draw_rect(pill_rect, dark_backing, true)
+	draw_rect(pill_rect, Color(0.28, 0.34, 0.42), false, 1.0)
+	var bar_x: float = pill_rect.position.x + 2.0
+	var bar_y: float = pill_rect.position.y + 8.0
+	var bar_w: float = 22.0
+	var bar_h: float = 3.5
+	draw_rect(Rect2(Vector2(bar_x, bar_y), Vector2(bar_w, bar_h)), Color(0.18, 0.20, 0.24), true)
+	var hp_col: Color = Color(0.32, 0.90, 0.42) if hp_ratio > 0.45 else Color(0.98, 0.42, 0.30)
+	draw_rect(Rect2(Vector2(bar_x, bar_y), Vector2(bar_w * hp_ratio, bar_h)), hp_col, true)
+	_draw_centered_text(font, Vector2(pill_rect.position.x + 31.5, pill_rect.position.y + 10.0), "%d" % unit.hp, 10, Color.WHITE)
 
 	# Exhausted indicator label
 	if unit.has_acted:
-		_draw_centered_text(font, center + Vector2(0.0, -24.0), "DONE", 8, Color(0.75, 0.78, 0.82))
+		_draw_centered_text(font, center + Vector2(0.0, -28.0), "DONE", 8, Color(0.75, 0.78, 0.82))
 
 
 func _draw_combat_preview_badge(target_coord: Vector2i, preview: Dictionary, font: Font) -> void:

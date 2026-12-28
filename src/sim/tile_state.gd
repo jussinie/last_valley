@@ -27,6 +27,7 @@ var terrain: Terrain = Terrain.PLAINS
 var feature: Feature = Feature.NONE
 var owner_id: int = 0
 var building: Building = Building.NONE
+var construction_turns_remaining: int = 0
 var unit_id: int = -1
 
 
@@ -50,6 +51,14 @@ func is_passable() -> bool:
 
 func has_unit() -> bool:
 	return unit_id != -1
+
+
+func is_under_construction() -> bool:
+	return building != Building.NONE and construction_turns_remaining > 0
+
+
+func is_building_active() -> bool:
+	return building != Building.NONE and construction_turns_remaining <= 0
 
 
 func terrain_label() -> String:
