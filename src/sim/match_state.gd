@@ -110,6 +110,14 @@ func get_army_count(nation_id: int) -> int:
 	return get_nation_units(nation_id).size()
 
 
+func count_nation_units_of_type(nation_id: int, unit_type: UnitState.UnitType) -> int:
+	var count: int = 0
+	for unit: UnitState in get_nation_units(nation_id):
+		if unit.unit_type == unit_type:
+			count += 1
+	return count
+
+
 func get_army_capacity(nation_id: int) -> int:
 	if tuning == null:
 		return 0

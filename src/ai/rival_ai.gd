@@ -60,18 +60,51 @@ func _try_best_economic_action(
 	var best_action: Dictionary = {}
 	var best_score: int = 0
 
-	# Candidate A: Recruit Soldier
-	if rules.validate_recruit_soldier(state, MatchState.NATION_RIVAL).ok:
-		var score: int = 60
+	# Candidate A: Recruit Soldier, Archer, or Raider
+	var soldier_count: int = state.count_nation_units_of_type(MatchState.NATION_RIVAL, UnitState.UnitType.SOLDIER)
+	var archer_count: int = state.count_nation_units_of_type(MatchState.NATION_RIVAL, UnitState.UnitType.ARCHER)
+	var raider_count: int = state.count_nation_units_of_type(MatchState.NATION_RIVAL, UnitState.UnitType.RAIDER)
+
+	var recruit_types: Array[UnitState.UnitType] = [
+		UnitState.UnitType.SOLDIER,
+		UnitState.UnitType.ARCHER,
+		UnitState.UnitType.RAIDER,
+	]
+	for u_type: UnitState.UnitType in recruit_types:
+		if not rules.validate_recruit_unit(state, MatchState.NATION_RIVAL, u_type).ok:
+			continue
+		var score: int = 56
 		if rival_army == 0:
 			score += 45
 		if rival_army < player_army:
 			score += 25
 		if player_on_landmark:
 			score += 20
+
+		match u_type:
+			UnitState.UnitType.SOLDIER:
+				if soldier_count == 0:
+					score += 18
+				elif soldier_count >= 2:
+					score -= 10
+			UnitState.UnitType.ARCHER:
+				if soldier_count >= 1 and archer_count == 0:
+					score += 20
+				elif archer_count < soldier_count:
+					score += 8
+				elif rival_army == 0:
+					score -= 12
+			UnitState.UnitType.RAIDER:
+				if raider_count == 0 and rival_army >= 1:
+					score += 14
+				elif player_on_landmark and raider_count == 0:
+					score += 12
+				elif raider_count >= 2:
+					score -= 12
+
 		if score > best_score:
 			best_score = score
-			best_action = {"kind": "recruit", "coord": rival.capital_coord}
+			best_action = {"kind": "recruit", "unit_type": u_type, "coord": rival.capital_coord}
 
 	# Candidate B: Build Farm, Mine, or Watchtower on owned tiles
 	for coord: Vector2i in state.tile_coords:
@@ -144,9 +177,12 @@ func _try_best_economic_action(
 	var target_coord: Vector2i = best_action["coord"] as Vector2i
 	match kind:
 		"recruit":
-			var res: ActionResult = rules.execute_recruit_soldier(state, MatchState.NATION_RIVAL)
+			var u_type: UnitState.UnitType = best_action["unit_type"] as UnitState.UnitType
+			var res: ActionResult = rules.execute_recruit_unit(state, MatchState.NATION_RIVAL, u_type)
 			if res.ok:
-				log_entries.append("Recruited Soldier at %s." % HexCoord.format_offset(target_coord))
+				log_entries.append(
+					"Recruited %s at %s." % [rules.get_unit_name(u_type), HexCoord.format_offset(target_coord)]
+				)
 				_record_coord(touched_coords, target_coord)
 		"build":
 			var b_type: TileState.Building = best_action["building"] as TileState.Building
@@ -194,14 +230,20 @@ func _act_with_unit(
 				var defeated: bool = ev["defeated"] as bool
 				var atk_defeated: bool = ev["attacker_defeated"] as bool
 				var target_label: String = HexCoord.format_offset(target_coord)
+				var atk_name: String = ev["attacker_name"] as String
+				var tgt_name: String = ev["target_name"] as String
+				var is_ranged: bool = ev["is_ranged"] as bool
 				if defeated:
-					log_entries.append("Attacked Player at %s (-%d HP, defeated)." % [target_label, dmg])
+					log_entries.append("%s defeated Player %s at %s (-%d HP)." % [atk_name, tgt_name, target_label, dmg])
 				elif atk_defeated:
-					log_entries.append("Attacked Player at %s (-%d HP, lost to -%d retal)." % [target_label, dmg, retal])
+					log_entries.append("%s attacked %s at %s (-%d HP, lost to -%d retal)." % [atk_name, tgt_name, target_label, dmg, retal])
+				elif is_ranged:
+					var rem_r: int = ev["remaining_hp"] as int
+					log_entries.append("%s shot %s at %s (-%d HP, %d left)." % [atk_name, tgt_name, target_label, dmg, rem_r])
 				else:
 					var rem: int = ev["remaining_hp"] as int
 					log_entries.append(
-						"Attacked Player at %s (-%d HP, %d left; took %d retal)." % [target_label, dmg, rem, retal]
+						"%s attacked %s at %s (-%d HP, %d left; took %d retal)." % [atk_name, tgt_name, target_label, dmg, rem, retal]
 					)
 				_record_coord(touched_coords, target_coord)
 			return
@@ -232,8 +274,17 @@ func _act_with_unit(
 		var cand_dist: int = HexCoord.distance(candidate, goal_coord)
 		var score: int = (current_dist - cand_dist) * 20
 		score += state.get_tile_defense_bonus(candidate) * 6
-		if state.has_landmark and candidate == state.landmark_coord:
+
+		# Archers prefer firing from 2 hexes away rather than stepping right into melee.
+		if unit.unit_type == UnitState.UnitType.ARCHER:
+			var dist_to_lm: int = HexCoord.distance(candidate, state.landmark_coord)
+			if dist_to_lm == 2:
+				score += 18
+			if _is_adjacent_to_enemy(state, candidate, MatchState.NATION_PLAYER):
+				score -= 22
+		elif state.has_landmark and candidate == state.landmark_coord:
 			score += 100
+
 		if wants_to_free_capital:
 			score += 15
 
@@ -252,7 +303,8 @@ func _act_with_unit(
 		)
 		if move_res.ok:
 			log_entries.append(
-				"Moved Soldier %s -> %s." % [
+				"Moved %s %s -> %s." % [
+					unit.unit_type_label(),
 					HexCoord.format_offset(from_coord),
 					HexCoord.format_offset(best_move),
 				]

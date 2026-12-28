@@ -8,13 +8,64 @@ extends CanvasLayer
 
 signal claim_pressed()
 signal build_improvement_pressed(building_type: TileState.Building)
-signal recruit_pressed()
+signal recruit_unit_pressed(unit_type: UnitState.UnitType)
 signal end_turn_pressed()
 signal restart_pressed()
+
+
+class ResourceIcon extends Control:
+	var icon_kind: String = "prod"
+
+	func _init(p_kind: String = "prod") -> void:
+		icon_kind = p_kind
+		custom_minimum_size = Vector2(16.0, 16.0)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c: Vector2 = size * 0.5
+		match icon_kind:
+			"prod":
+				var ore: PackedVector2Array = PackedVector2Array([
+					c + Vector2(0.0, -7.0),
+					c + Vector2(6.5, -1.5),
+					c + Vector2(3.5, 6.5),
+					c + Vector2(-3.5, 6.5),
+					c + Vector2(-6.5, -1.5),
+				])
+				draw_colored_polygon(ore, Color(1.0, 0.78, 0.28))
+				draw_line(c + Vector2(0.0, -5.5), c + Vector2(-2.0, 3.0), Color(1.0, 0.94, 0.68), 1.4, true)
+			"food":
+				var leaf: PackedVector2Array = PackedVector2Array([
+					c + Vector2(0.0, -7.0),
+					c + Vector2(6.0, 0.5),
+					c + Vector2(0.0, 7.0),
+					c + Vector2(-6.0, 0.5),
+				])
+				draw_colored_polygon(leaf, Color(0.45, 0.92, 0.48))
+				draw_line(c + Vector2(0.0, -5.0), c + Vector2(0.0, 5.5), Color(0.88, 0.98, 0.68), 1.4, true)
+			"pop":
+				draw_circle(c + Vector2(0.0, -3.5), 3.4, Color(0.62, 0.85, 1.0))
+				var body: PackedVector2Array = PackedVector2Array([
+					c + Vector2(-6.0, 6.5),
+					c + Vector2(-4.5, 1.0),
+					c + Vector2(4.5, 1.0),
+					c + Vector2(6.0, 6.5),
+				])
+				draw_colored_polygon(body, Color(0.46, 0.76, 1.0))
+			"landmark":
+				var dia: PackedVector2Array = PackedVector2Array([
+					c + Vector2(0.0, -7.0),
+					c + Vector2(6.0, 0.0),
+					c + Vector2(0.0, 7.0),
+					c + Vector2(-6.0, 0.0),
+				])
+				draw_colored_polygon(dia, Color(1.0, 0.86, 0.36))
+
 
 var _round_label: Label
 var _prod_label: Label
 var _food_label: Label
+var _food_progress: ProgressBar
 var _pop_label: Label
 var _econ_label: Label
 var _landmark_label: Label
@@ -29,7 +80,9 @@ var _claim_btn: Button
 var _farm_btn: Button
 var _mine_btn: Button
 var _watchtower_btn: Button
-var _recruit_btn: Button
+var _recruit_soldier_btn: Button
+var _recruit_archer_btn: Button
+var _recruit_raider_btn: Button
 var _end_turn_btn: Button
 var _restart_btn: Button
 
@@ -69,18 +122,20 @@ func refresh(
 		breakdown["prod_mines"] as int,
 		breakdown["mine_count"] as int,
 	]
-	_food_label.text = "Food: %d/%d (+%d)" % [
+	_food_label.text = "%d/%d (+%d)" % [
 		player.food,
 		state.tuning.food_per_pop_growth,
 		food_total,
 	]
+	_food_progress.max_value = float(maxi(state.tuning.food_per_pop_growth, 1))
+	_food_progress.value = float(clampi(player.food, 0, state.tuning.food_per_pop_growth))
 	_food_label.tooltip_text = "Food/turn: +%d Capital, +%d Farms (%d). Grows Population at %d." % [
 		breakdown["food_capital"] as int,
 		breakdown["food_farms"] as int,
 		breakdown["farm_count"] as int,
 		state.tuning.food_per_pop_growth,
 	]
-	_pop_label.text = "Pop: %d | Army: %d/%d" % [player.population, army_count, army_cap]
+	_pop_label.text = "Pop %d | Army %d/%d" % [player.population, army_count, army_cap]
 	_econ_label.text = "Econ: %d/%d" % [econ_left, state.tuning.econ_actions_per_turn]
 
 	var occ_id: int = state.get_landmark_occupant_id()
@@ -123,15 +178,22 @@ func refresh(
 		var unit: UnitState = state.get_unit_at(selected_coord)
 		if unit != null:
 			var status_str: String = "Exhausted" if unit.has_acted else "Ready"
+			var atk_dmg: int = rules.get_unit_attack_damage(state, unit.unit_type)
+			var mov_rng: int = rules.get_unit_move_range(state, unit.unit_type)
+			var atk_rng: int = rules.get_unit_attack_range(state, unit.unit_type)
 			var hint_str: String = ""
 			if unit.owner_id == MatchState.NATION_PLAYER and not unit.has_acted and not state.match_over:
 				hint_str = "\nClick highlighted hex to Move or hover/click to Attack."
 			_unit_info_label.text = (
-				"Soldier (%s) — HP: %d / %d — %s%s" % [
+				"%s (%s) — HP: %d/%d — %s\nAtk: %d | Move: %d | Range: %d%s" % [
+					unit.unit_type_label(),
 					state.get_nation_name(unit.owner_id),
 					unit.hp,
 					unit.max_hp,
 					status_str,
+					atk_dmg,
+					mov_rng,
+					atk_rng,
 					hint_str,
 				]
 			)
@@ -141,19 +203,23 @@ func refresh(
 		_tile_info_label.text = "Click any hex on the board to inspect it."
 		_unit_info_label.text = "No hex selected."
 
-	# Combat preview (when hovering an adjacent legal enemy target)
+	# Combat preview (when hovering a legal enemy target)
 	if combat_preview.get("valid", false) as bool:
 		var dmg: int = combat_preview["damage"] as int
 		var def_bonus: int = combat_preview["defender_def"] as int
 		var def_kills: bool = combat_preview["defender_defeated"] as bool
+		var is_ranged: bool = combat_preview.get("is_ranged", false) as bool
 		var retal: int = combat_preview["retaliation"] as int
 		var atk_bonus: int = combat_preview["attacker_def"] as int
 		var atk_kills: bool = combat_preview["attacker_defeated"] as bool
 		var def_outcome: String = "DEFEATED" if def_kills else "%d HP left" % (combat_preview["defender_hp_after"] as int)
 		var retal_line: String = "No retaliation (target defeated)."
 		if not def_kills:
-			var atk_outcome: String = "DEFEATED" if atk_kills else "%d HP left" % (combat_preview["attacker_hp_after"] as int)
-			retal_line = "Retaliation: -%d HP (your Def +%d -> %s)" % [retal, atk_bonus, atk_outcome]
+			if is_ranged:
+				retal_line = "No retaliation (ranged attack)."
+			else:
+				var atk_outcome: String = "DEFEATED" if atk_kills else "%d HP left" % (combat_preview["attacker_hp_after"] as int)
+				retal_line = "Retaliation: -%d HP (your Def +%d -> %s)" % [retal, atk_bonus, atk_outcome]
 		_combat_preview_label.visible = true
 		_combat_preview_label.text = "COMBAT PREVIEW:\nDeal %d dmg (target Def +%d -> %s)\n%s" % [
 			dmg,
@@ -179,7 +245,23 @@ func refresh(
 		state.tuning.build_watchtower_cost_prod,
 		state.tuning.watchtower_defense_bonus,
 	]
-	_recruit_btn.text = "Recruit Soldier (%d Prod)" % state.tuning.recruit_soldier_cost_prod
+	_recruit_soldier_btn.text = "Soldier (%dP) — %dHP %dAtk" % [
+		state.tuning.recruit_soldier_cost_prod,
+		state.tuning.soldier_max_hp,
+		state.tuning.soldier_attack_damage,
+	]
+	_recruit_archer_btn.text = "Archer (%dP) — %dHP %dAtk Rng%d" % [
+		state.tuning.recruit_archer_cost_prod,
+		state.tuning.archer_max_hp,
+		state.tuning.archer_attack_damage,
+		state.tuning.archer_attack_range_hexes,
+	]
+	_recruit_raider_btn.text = "Raider (%dP) — %dHP %dAtk Mov%d" % [
+		state.tuning.recruit_raider_cost_prod,
+		state.tuning.raider_max_hp,
+		state.tuning.raider_attack_damage,
+		state.tuning.raider_move_range_hexes,
+	]
 
 	var claim_check: ActionResult
 	var farm_check: ActionResult
@@ -196,13 +278,17 @@ func refresh(
 		mine_check = ActionResult.fail("Select one of your owned tiles first.")
 		tower_check = ActionResult.fail("Select one of your owned tiles first.")
 
-	var recruit_check: ActionResult = rules.validate_recruit_soldier(state, MatchState.NATION_PLAYER)
+	var soldier_check: ActionResult = rules.validate_recruit_unit(state, MatchState.NATION_PLAYER, UnitState.UnitType.SOLDIER)
+	var archer_check: ActionResult = rules.validate_recruit_unit(state, MatchState.NATION_PLAYER, UnitState.UnitType.ARCHER)
+	var raider_check: ActionResult = rules.validate_recruit_unit(state, MatchState.NATION_PLAYER, UnitState.UnitType.RAIDER)
 
 	_apply_button_check(_claim_btn, claim_check, input_locked)
 	_apply_button_check(_farm_btn, farm_check, input_locked)
 	_apply_button_check(_mine_btn, mine_check, input_locked)
 	_apply_button_check(_watchtower_btn, tower_check, input_locked)
-	_apply_button_check(_recruit_btn, recruit_check, input_locked)
+	_apply_button_check(_recruit_soldier_btn, soldier_check, input_locked)
+	_apply_button_check(_recruit_archer_btn, archer_check, input_locked)
+	_apply_button_check(_recruit_raider_btn, raider_check, input_locked)
 
 	_end_turn_btn.disabled = input_locked or state.match_over or state.active_nation_id != MatchState.NATION_PLAYER
 
@@ -217,11 +303,11 @@ func refresh(
 			hints.append("Claim: %s" % claim_check.reason)
 		if not farm_check.ok and not mine_check.ok and not tower_check.ok:
 			hints.append("Build: %s" % farm_check.reason)
-		if not recruit_check.ok:
-			hints.append("Recruit: %s" % recruit_check.reason)
+		if not soldier_check.ok and not archer_check.ok and not raider_check.ok:
+			hints.append("Recruit: %s" % soldier_check.reason)
 		_feedback_label.text = "\n".join(hints) if not hints.is_empty() else "Ready."
 	else:
-		_feedback_label.text = "Select a hex to Claim/Build, or Recruit a Soldier."
+		_feedback_label.text = "Select a hex to Claim/Build, or Recruit a unit."
 
 	# Rival turn log
 	if state.last_rival_events.is_empty():
@@ -269,30 +355,67 @@ func _build_ui() -> void:
 	add_child(top_panel)
 
 	var top_hbox: HBoxContainer = HBoxContainer.new()
-	top_hbox.add_theme_constant_override("separation", 16)
+	top_hbox.add_theme_constant_override("separation", 14)
 	top_panel.add_child(top_hbox)
 
-	_round_label = _make_label("R1 (Player)", 15, Color(0.95, 0.96, 0.98))
-	_prod_label = _make_label("Prod: 5 (+3)", 15, Color(1.0, 0.86, 0.45))
+	_round_label = _make_label("R1 (Player)", 14, Color(0.95, 0.96, 0.98))
+
+	var prod_box: HBoxContainer = _make_icon_group("prod")
+	_prod_label = _make_label("Prod: 5 (+3)", 14, Color(1.0, 0.86, 0.45))
 	_prod_label.mouse_filter = Control.MOUSE_FILTER_STOP
-	_food_label = _make_label("Food: 0/6 (+2)", 15, Color(0.58, 0.94, 0.62))
+	prod_box.add_child(_prod_label)
+
+	var food_box: HBoxContainer = _make_icon_group("food")
+	var food_vbox: VBoxContainer = VBoxContainer.new()
+	food_vbox.add_theme_constant_override("separation", 2)
+	food_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_food_label = _make_label("0/6 (+2)", 13, Color(0.58, 0.94, 0.62))
 	_food_label.mouse_filter = Control.MOUSE_FILTER_STOP
-	_pop_label = _make_label("Pop: 2 | Army: 0/2", 15, Color(0.68, 0.86, 1.0))
-	_econ_label = _make_label("Econ: 1/1", 14, Color(0.82, 0.92, 0.82))
-	_landmark_label = _make_label("Landmark: Uncontested", 14, Color(1.0, 0.82, 0.35))
-	_landmark_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_food_progress = ProgressBar.new()
+	_food_progress.custom_minimum_size = Vector2(74.0, 6.0)
+	_food_progress.show_percentage = false
+	_food_progress.min_value = 0.0
+	_food_progress.max_value = 6.0
+	var fill_sb: StyleBoxFlat = StyleBoxFlat.new()
+	fill_sb.bg_color = Color(0.42, 0.90, 0.48)
+	fill_sb.corner_radius_top_left = 2
+	fill_sb.corner_radius_top_right = 2
+	fill_sb.corner_radius_bottom_left = 2
+	fill_sb.corner_radius_bottom_right = 2
+	var bg_sb: StyleBoxFlat = StyleBoxFlat.new()
+	bg_sb.bg_color = Color(0.10, 0.16, 0.12)
+	bg_sb.corner_radius_top_left = 2
+	bg_sb.corner_radius_top_right = 2
+	bg_sb.corner_radius_bottom_left = 2
+	bg_sb.corner_radius_bottom_right = 2
+	_food_progress.add_theme_stylebox_override("fill", fill_sb)
+	_food_progress.add_theme_stylebox_override("background", bg_sb)
+	food_vbox.add_child(_food_label)
+	food_vbox.add_child(_food_progress)
+	food_box.add_child(food_vbox)
+
+	var pop_box: HBoxContainer = _make_icon_group("pop")
+	_pop_label = _make_label("Pop 2 | Army 0/2", 14, Color(0.68, 0.86, 1.0))
+	pop_box.add_child(_pop_label)
+
+	_econ_label = _make_label("Econ: 1/1", 13, Color(0.82, 0.92, 0.82))
+
+	var lm_box: HBoxContainer = _make_icon_group("landmark")
+	lm_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_landmark_label = _make_label("Landmark: Uncontested", 13, Color(1.0, 0.82, 0.35))
+	lm_box.add_child(_landmark_label)
 
 	_restart_btn = Button.new()
 	_restart_btn.text = "Restart"
-	_restart_btn.custom_minimum_size = Vector2(88.0, 32.0)
+	_restart_btn.custom_minimum_size = Vector2(84.0, 30.0)
 	_restart_btn.pressed.connect(func() -> void: restart_pressed.emit())
 
 	top_hbox.add_child(_round_label)
-	top_hbox.add_child(_prod_label)
-	top_hbox.add_child(_food_label)
-	top_hbox.add_child(_pop_label)
+	top_hbox.add_child(prod_box)
+	top_hbox.add_child(food_box)
+	top_hbox.add_child(pop_box)
 	top_hbox.add_child(_econ_label)
-	top_hbox.add_child(_landmark_label)
+	top_hbox.add_child(lm_box)
 	top_hbox.add_child(_restart_btn)
 
 	# Right side panel
@@ -332,29 +455,41 @@ func _build_ui() -> void:
 	side_vbox.add_child(_make_section_header("ACTIONS (1 ECON / TURN)"))
 
 	_claim_btn = Button.new()
-	_claim_btn.custom_minimum_size = Vector2(0.0, 30.0)
+	_claim_btn.custom_minimum_size = Vector2(0.0, 26.0)
 	_claim_btn.pressed.connect(func() -> void: claim_pressed.emit())
 	side_vbox.add_child(_claim_btn)
 
 	_farm_btn = Button.new()
-	_farm_btn.custom_minimum_size = Vector2(0.0, 30.0)
+	_farm_btn.custom_minimum_size = Vector2(0.0, 26.0)
 	_farm_btn.pressed.connect(func() -> void: build_improvement_pressed.emit(TileState.Building.FARM))
 	side_vbox.add_child(_farm_btn)
 
 	_mine_btn = Button.new()
-	_mine_btn.custom_minimum_size = Vector2(0.0, 30.0)
+	_mine_btn.custom_minimum_size = Vector2(0.0, 26.0)
 	_mine_btn.pressed.connect(func() -> void: build_improvement_pressed.emit(TileState.Building.MINE))
 	side_vbox.add_child(_mine_btn)
 
 	_watchtower_btn = Button.new()
-	_watchtower_btn.custom_minimum_size = Vector2(0.0, 30.0)
+	_watchtower_btn.custom_minimum_size = Vector2(0.0, 26.0)
 	_watchtower_btn.pressed.connect(func() -> void: build_improvement_pressed.emit(TileState.Building.WATCHTOWER))
 	side_vbox.add_child(_watchtower_btn)
 
-	_recruit_btn = Button.new()
-	_recruit_btn.custom_minimum_size = Vector2(0.0, 30.0)
-	_recruit_btn.pressed.connect(func() -> void: recruit_pressed.emit())
-	side_vbox.add_child(_recruit_btn)
+	side_vbox.add_child(_make_section_header("RECRUIT AT CAPITAL"))
+
+	_recruit_soldier_btn = Button.new()
+	_recruit_soldier_btn.custom_minimum_size = Vector2(0.0, 26.0)
+	_recruit_soldier_btn.pressed.connect(func() -> void: recruit_unit_pressed.emit(UnitState.UnitType.SOLDIER))
+	side_vbox.add_child(_recruit_soldier_btn)
+
+	_recruit_archer_btn = Button.new()
+	_recruit_archer_btn.custom_minimum_size = Vector2(0.0, 26.0)
+	_recruit_archer_btn.pressed.connect(func() -> void: recruit_unit_pressed.emit(UnitState.UnitType.ARCHER))
+	side_vbox.add_child(_recruit_archer_btn)
+
+	_recruit_raider_btn = Button.new()
+	_recruit_raider_btn.custom_minimum_size = Vector2(0.0, 26.0)
+	_recruit_raider_btn.pressed.connect(func() -> void: recruit_unit_pressed.emit(UnitState.UnitType.RAIDER))
+	side_vbox.add_child(_recruit_raider_btn)
 
 	_feedback_label = _make_label("", 11, Color(0.95, 0.80, 0.55))
 	_feedback_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -424,6 +559,14 @@ func _build_ui() -> void:
 	replay_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	replay_btn.pressed.connect(func() -> void: restart_pressed.emit())
 	modal_vbox.add_child(replay_btn)
+
+
+func _make_icon_group(icon_kind: String) -> HBoxContainer:
+	var hbox: HBoxContainer = HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 5)
+	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	hbox.add_child(ResourceIcon.new(icon_kind))
+	return hbox
 
 
 func _make_section_header(text: String) -> Label:
